@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none">
+  <rect width="256" height="256" rx="56" fill="#9E2A45"/>
+  <circle cx="128" cy="128" r="88" stroke="#FAF7F2" stroke-width="6" stroke-dasharray="10 8"/>
+  <path d="M128 62c18 22 36 42 36 68 0 22-16 38-36 38s-36-16-36-38c0-26 18-46 36-68z" fill="#B68328"/>
+  <text x="128" y="212" text-anchor="middle" fill="#FAF7F2" font-family="Georgia, serif" font-size="30" font-weight="700">КЗ 365</text>
+</svg>

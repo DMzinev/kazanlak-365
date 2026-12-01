@@ -1,0 +1,107 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { BookOpen, Compass, Map as MapIcon, Route as RouteIcon, Stamp } from "lucide-react";
+import { BRAND_CONFIG } from "@/config/brand";
+import { useLanguage } from "./LanguageProvider";
+
+export function Navbar() {
+  const pathname = usePathname();
+  const { lang, setLang, t } = useLanguage();
+
+  if (pathname.startsWith("/admin")) {
+    return null;
+  }
+
+  const links = [
+    { href: "/", label: t.nav.discover, icon: Compass },
+    { href: "/map", label: t.nav.map, icon: MapIcon },
+    { href: "/routes", label: t.nav.routes, icon: RouteIcon },
+    { href: "/passport", label: t.nav.passport, icon: Stamp },
+  ];
+
+  const appTitle = lang === "bg" ? BRAND_CONFIG.appNameBg : BRAND_CONFIG.appNameEn;
+
+  return (
+    <header className="sticky top-0 z-40 border-b border-border bg-limestone/95 backdrop-blur">
+      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
+        <Link
+          href="/"
+          className="flex items-center gap-3 text-ink transition-opacity hover:opacity-85"
+        >
+          {BRAND_CONFIG.logoUrl ? (
+            <img
+              src={BRAND_CONFIG.logoUrl}
+              alt={appTitle}
+              className="h-9 w-auto object-contain"
+            />
+          ) : (
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-rose text-surface">
+              <BookOpen className="h-5 w-5" aria-hidden="true" />
+            </span>
+          )}
+          <span className="flex flex-col leading-tight">
+            <span className="font-display text-lg font-semibold tracking-tight text-ink">
+              {appTitle}
+            </span>
+            <span className="text-xs text-ink-muted">
+              {lang === "bg" ? BRAND_CONFIG.regionNameBg : BRAND_CONFIG.regionNameEn}
+            </span>
+          </span>
+        </Link>
+
+        <nav aria-label="Primary" className="hidden items-center gap-1 md:flex">
+          {links.map((item) => {
+            const active =
+              item.href === "/"
+                ? pathname === "/"
+                : pathname.startsWith(item.href);
+            const Icon = item.icon;
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-medium transition-colors ${
+                  active
+                    ? "bg-rose text-surface"
+                    : "text-ink hover:bg-muted"
+                }`}
+              >
+                <Icon className="h-4 w-4" aria-hidden="true" />
+                <span>{item.label}</span>
+              </Link>
+            );
+          })}
+        </nav>
+
+        <div className="flex items-center gap-2">
+          <div
+            role="group"
+            aria-label="Language switcher"
+            className="inline-flex rounded-full border border-border bg-surface p-0.5"
+          >
+            <button
+              type="button"
+              onClick={() => setLang("bg")}
+              className={`rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
+                lang === "bg" ? "bg-ink text-surface" : "text-ink-muted hover:text-ink"
+              }`}
+            >
+              BG
+            </button>
+            <button
+              type="button"
+              onClick={() => setLang("en")}
+              className={`rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
+                lang === "en" ? "bg-ink text-surface" : "text-ink-muted hover:text-ink"
+              }`}
+            >
+              EN
+            </button>
+          </div>
+        </div>
+      </div>
+    </header>
+  );
+}

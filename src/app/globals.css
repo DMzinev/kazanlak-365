@@ -1,0 +1,72 @@
+/* Kazanlak 365 Design Tokens & Base Styles */
+@import "leaflet/dist/leaflet.css";
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg-limestone: #faf7f2;
+  --bg-surface: #ffffff;
+  --bg-muted: #f2ece2;
+  --ink-primary: #1f1b18;
+  --ink-muted: #5f564f;
+  --accent-rose: #9e2a45;
+  --accent-rose-soft: #f7e6ea;
+  --accent-gold: #b68328;
+  --accent-gold-soft: #f7efe0;
+  --accent-pine: #2e5a44;
+  --accent-pine-soft: #e5efe9;
+  --border-stone: #e5ddd0;
+  --font-display: "Lora", Georgia, serif;
+  --font-sans: "Manrope", system-ui, -apple-system, sans-serif;
+}
+
+html,
+body {
+  overflow-x: clip;
+  background-color: var(--bg-limestone);
+  color: var(--ink-primary);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3,
+.font-display {
+  font-family: var(--font-display);
+  overflow-wrap: break-word;
+  min-width: 0;
+}
+
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--accent-rose);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Clean Leaflet container styling */
+.leaflet-container {
+  font-family: var(--font-sans);
+  background-color: var(--bg-muted);
+}
+
+.k365-pin-wrapper {
+  background: transparent;
+  border: none;
+}

@@ -1,0 +1,17 @@
+{
+  "name": "Казанлък 365 | Kazanlak 365",
+  "short_name": "Казанлък 365",
+  "description": "Туристически пътеводител, маршрути, местни производители и дигитален паспорт за региона на Казанлък.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FAF7F2",
+  "theme_color": "#9E2A45",
+  "lang": "bg",
+  "icons": [
+    {
+      "src": "/images/app-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}
