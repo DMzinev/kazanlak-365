@@ -964,7 +964,7 @@ const APP_HTML = `<!doctype html>
     .btn:hover { opacity: 0.92; }
     .grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+      grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
       gap: 20px;
       margin-top: 20px;
     }
@@ -994,6 +994,7 @@ const APP_HTML = `<!doctype html>
       width: auto; height: auto; object-fit: contain;
       border-radius: 12px; box-shadow: 0 10px 28px rgba(34, 30, 28, 0.16); display: block;
     }
+    .detail-body { padding: 28px; display: flex; flex-direction: column; gap: 18px; }
     .card-body { padding: 18px; display: flex; flex-direction: column; gap: 10px; flex: 1; }
     .best-time {
       margin-top: auto; padding-top: 10px; border-top: 1px solid var(--border);
@@ -1016,12 +1017,12 @@ const APP_HTML = `<!doctype html>
     .map-grid {
       display: grid; grid-template-columns: 2fr 1fr; gap: 20px; margin-top: 20px;
     }
-    @media (max-width: 860px) { .map-grid { grid-template-columns: 1fr; } }
-    @media (max-width: 900px) { .map-canvas { min-height: 420px; height: 420px; } }
     .map-canvas {
       background: #E9EFE7; border: 1px solid var(--border); border-radius: 16px;
       overflow: hidden; min-height: 520px; height: 520px; position: relative;
     }
+    @media (max-width: 860px) { .map-grid { grid-template-columns: 1fr; } }
+    @media (max-width: 900px) { .map-canvas { min-height: 400px; height: 400px; } }
     .k365-pin-wrap { background: transparent; border: none; }
     .leaflet-popup-content-wrapper { border-radius: 14px; padding: 0; overflow: hidden; }
     .leaflet-popup-content { margin: 0; width: 220px !important; }
@@ -1077,7 +1078,7 @@ const APP_HTML = `<!doctype html>
       height: 12px; width: 100%; background: var(--border); border-radius: 999px; overflow: hidden;
     }
     .progress-fill { height: 100%; background: var(--rose); border-radius: 999px; }
-    .admin-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
+    .admin-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); gap: 16px; }
     .qr-preview {
       background: var(--bg-limestone); border: 1px dashed var(--border);
       border-radius: 12px; padding: 10px 12px; font-size: 11px;
@@ -1086,6 +1087,25 @@ const APP_HTML = `<!doctype html>
     footer {
       border-top: 1px solid var(--border); background: var(--bg-muted); padding: 22px 0;
       font-size: 13px; color: var(--ink-muted);
+    }
+    @media (max-width: 640px) {
+      header { position: static; }
+      .container { padding: 0 14px; }
+      main { padding: 18px 0 56px; }
+      .nav-links {
+        order: 3; width: 100%; flex-wrap: nowrap; overflow-x: auto;
+        -webkit-overflow-scrolling: touch; scrollbar-width: none; padding-bottom: 2px;
+      }
+      .nav-links::-webkit-scrollbar { display: none; }
+      .nav-btn { white-space: nowrap; flex-shrink: 0; padding: 8px 12px; font-size: 13px; }
+      .hero { padding: 20px; gap: 16px; }
+      .map-canvas { min-height: 340px; height: 340px; }
+      .detail-hero-stage { min-height: 220px; max-height: 320px; padding: 12px; }
+      .detail-hero-photo { max-height: 296px; }
+      .detail-body { padding: 18px; gap: 14px; }
+      .detail-body h1 { font-size: 26px !important; }
+      .input, select, textarea { font-size: 16px; }
+      .chip, .route-tab { min-height: 36px; }
     }
   </style>
 </head>
@@ -2157,7 +2177,7 @@ const APP_HTML = `<!doctype html>
             <img class="detail-hero-photo" src="\${p.imageUrl}" alt="\${esc(tObj(p,'nameBg','nameEn'))}" decoding="async" fetchpriority="high" onerror="this.onerror=null;this.src='\${fb}';" />
             \${p.demoPhoto ? \`<span style="position:absolute;bottom:14px;left:16px;z-index:2;background:rgba(34,30,28,0.82);color:#FAF7F2;padding:5px 12px;border-radius:999px;font-size:12px;font-weight:600;">\${t.demoPhotoCaption}</span>\` : ""}
           </div>
-          <div style="padding:28px;display:flex;flex-direction:column;gap:18px;">
+          <div class="detail-body">
             <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
               <span class="pill \${p.kind === 'event' ? 'pill-gold' : p.kind === 'producer' ? 'pill-royal' : 'pill-rose'}">\${t[p.kind]}</span>
               <span class="pill pill-royal">\${t.region}</span>
