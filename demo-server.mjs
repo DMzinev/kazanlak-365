@@ -12,6 +12,7 @@ const SESSION_SECRET = process.env.ADMIN_SESSION_SECRET || "demo-session-secret"
 const STAMP_SECRET = process.env.STAMP_HMAC_SECRET || "dev-stamp-secret-change-in-render";
 const ADMIN_EMAIL = (process.env.ADMIN_EMAIL || "admin@kazanlak365.bg").toLowerCase();
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "Kazanlak365!";
+const DEFAULT_STRICT_GPS = String(process.env.STRICT_GPS_MODE || "").toLowerCase() === "true";
 
 const SECURITY_HEADERS = {
   "X-Content-Type-Options": "nosniff",
@@ -207,8 +208,8 @@ const INITIAL_DATA = {
       id: "p2",
       slug: "golyama-kosmatka",
       kind: "landmark",
-      nameBg: "Гробница „Голяма Косматка“ (Севт III)",
-      nameEn: "Golyama Kosmatka Tomb (Seuthes III)",
+      nameBg: "Тракийска гробница на Севт III в могила „Голяма Косматка“",
+      nameEn: "Thracian Tomb of Seuthes III (Golyama Kosmatka)",
       shortDescBg: "Монументален храм-гробница на тракийския владетел Севт III в Долината на тракийските царе.",
       shortDescEn: "Monumental royal tomb of Thracian King Seuthes III in the Valley of the Thracian Kings.",
       fullDescBg: "Построена през V–III в. пр.н.е., гробницата впечатлява с 13-метровия си дромос, монолитната гранитна камера и мястото, където е открита бронзовата глава на Севт III.",
@@ -218,8 +219,8 @@ const INITIAL_DATA = {
       bestSeasons: ["spring", "summer", "autumn"],
       eventDateRangeBg: null,
       eventDateRangeEn: null,
-      lat: 42.7003,
-      lng: 25.3283,
+      lat: 42.7001,
+      lng: 25.3334,
       addressBg: "На 1 км южно от гр. Шипка, община Казанлък",
       addressEn: "1 km south of Shipka town, Kazanlak Municipality",
       workingHoursBg: "Всеки ден: 09:00 – 17:00",
@@ -278,8 +279,8 @@ const INITIAL_DATA = {
       bestSeasons: ["year_round", "winter", "summer"],
       eventDateRangeBg: null,
       eventDateRangeEn: null,
-      lat: 42.6197,
-      lng: 25.3924,
+      lat: 42.6213,
+      lng: 25.3950,
       addressBg: "ул. „П. Р. Славейков“ 8, Казанлък",
       addressEn: "8 P. R. Slaveykov St, Kazanlak",
       workingHoursBg: "Всеки ден: 09:00 – 17:30",
@@ -392,8 +393,8 @@ const INITIAL_DATA = {
       bestSeasons: ["year_round", "spring"],
       eventDateRangeBg: null,
       eventDateRangeEn: null,
-      lat: 42.6211,
-      lng: 25.3951,
+      lat: 42.6201,
+      lng: 25.3982,
       addressBg: "ул. „Трапезица“ 6, Казанлък",
       addressEn: "6 Trapezitsa St, Kazanlak",
       workingHoursBg: "09:00 – 17:30",
@@ -470,8 +471,8 @@ const INITIAL_DATA = {
       bestSeasons: ["spring", "summer", "autumn", "year_round"],
       eventDateRangeBg: null,
       eventDateRangeEn: null,
-      lat: 42.5675,
-      lng: 25.3775,
+      lat: 42.5704,
+      lng: 25.3767,
       addressBg: "с. Бузовград, община Казанлък (2.4 км пешеходна екопътека от селото)",
       addressEn: "Buzovgrad village, Kazanlak Municipality (2.4 km eco-trail from village)",
       workingHoursBg: "Свободен достъп 24/7",
@@ -1041,13 +1042,13 @@ const INITIAL_DATA = {
       slug: "muzei-izkustvo-i-shipka",
       nameBg: "Музеи, изкуство и Шипка",
       nameEn: "Museums, Art & Shipka",
-      descBg: "Културно-исторически маршрут с 5 спирки: Музей на фотографията и съвременните визуални изкуства, Тракийска гробница на Севт III („Голяма Косматка“), музей „Чудомир“, родната къща на проф. Ненко Балкански и Национален парк-музей „Шипка“ (~50.9 км с автомобил).",
-      descEn: "A 5-stop cultural and historical route: Museum of Photography & Contemporary Visual Arts, Tomb of Seuthes III (Golyama Kosmatka), Chudomir Museum, Prof. Nenko Balkanski House, and National Park-Museum Shipka (~50.9 km by car).",
+      descBg: "Културно-исторически маршрут с 5 спирки: Музей на фотографията и съвременните визуални изкуства, Тракийска гробница на Севт III в могила „Голяма Косматка“, музей „Чудомир“, родната къща на проф. Ненко Балкански и Национален парк-музей „Шипка“ (~54.3 км с автомобил).",
+      descEn: "A 5-stop cultural and historical route: Museum of Photography & Contemporary Visual Arts, Thracian Tomb of Seuthes III (Golyama Kosmatka), Chudomir Museum, Prof. Nenko Balkanski House, and National Park-Museum Shipka (~54.3 km by car).",
       bestTimeBg: "Сряда – събота (съобразено с почивните дни на „Ненко Балкански“ и Музея на фотографията); най-комфортно май – октомври за вр. Шипка.",
       bestTimeEn: "Wednesday – Saturday (matching closing days of Nenko Balkanski House and Museum of Photography); best May – October for Shipka Peak.",
       mode: "driving",
       difficulty: "easy",
-      distanceKm: 50.9,
+      distanceKm: 54.3,
       durationMin: 300,
       stopSlugs: [
         "museum-of-photography",
@@ -1059,7 +1060,7 @@ const INITIAL_DATA = {
     },
   ],
   visitRequests: [],
-  settings: { strictGpsMode: false },
+  settings: { strictGpsMode: DEFAULT_STRICT_GPS },
 };
 
 function loadStore() {
@@ -1090,13 +1091,17 @@ function loadStore() {
         }
         if (
           (p.slug === "shipka-freedom-monument" && p.nameBg !== ref.nameBg) ||
-          (p.slug === "museum-of-roses" && p.bookingNoteBg !== ref.bookingNoteBg)
+          (p.slug === "museum-of-roses" && p.bookingNoteBg !== ref.bookingNoteBg) ||
+          (["golyama-kosmatka", "chudomir-museum", "historical-museum-iskra", "buzovgrad-megalith"].includes(p.slug) &&
+            (p.lat !== ref.lat || p.lng !== ref.lng || p.nameBg !== ref.nameBg))
         ) {
           changed = true;
           updated = {
             ...updated,
             nameBg: ref.nameBg,
             nameEn: ref.nameEn,
+            lat: ref.lat,
+            lng: ref.lng,
             addressBg: ref.addressBg,
             addressEn: ref.addressEn,
             bookingNoteBg: ref.bookingNoteBg,
@@ -1113,7 +1118,8 @@ function loadStore() {
       }
       if (
         !Array.isArray(parsed.routes) ||
-        parsed.routes.some((r) => r.slug === "ot-rozata-do-proizvoditelya")
+        parsed.routes.some((r) => r.slug === "ot-rozata-do-proizvoditelya") ||
+        parsed.routes.some((r) => r.id === "r2" && r.distanceKm !== 54.3)
       ) {
         parsed.routes = structuredClone(INITIAL_DATA.routes);
         changed = true;
@@ -1123,7 +1129,7 @@ function loadStore() {
         changed = true;
       }
       if (!parsed.settings || typeof parsed.settings !== "object") {
-        parsed.settings = { strictGpsMode: false };
+        parsed.settings = { strictGpsMode: DEFAULT_STRICT_GPS };
         changed = true;
       }
       if (changed) saveStore(parsed);
@@ -1538,7 +1544,7 @@ const APP_HTML = `<!doctype html>
 
   <footer>
     <div class="container" style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;align-items:center;">
-      <span id="footer-note">Казанлък 365 — Туристически пътеводител за Община Казанлък (13 обекта, 3 събития, 4 партньора, 2 маршрута по 5 спирки)</span>
+      <span id="footer-note">Казанлък 365 — Туристически пътеводител за Община Казанлък</span>
       <button class="chip" onclick="navigate('/admin')">Admin Portal</button>
     </div>
   </footer>
@@ -1927,9 +1933,9 @@ const APP_HTML = `<!doctype html>
     const routeLegsCache = new Map();
 
     function destroyMaps() {
-      if (leafletMap) { leafletMap.remove(); leafletMap = null; }
-      if (routesLeafletMap) { routesLeafletMap.remove(); routesLeafletMap = null; }
-      if (detailLeafletMap) { detailLeafletMap.remove(); detailLeafletMap = null; }
+      if (leafletMap) { try { leafletMap.stop(); leafletMap.remove(); } catch {} leafletMap = null; }
+      if (routesLeafletMap) { try { routesLeafletMap.stop(); routesLeafletMap.remove(); } catch {} routesLeafletMap = null; }
+      if (detailLeafletMap) { try { detailLeafletMap.stop(); detailLeafletMap.remove(); } catch {} detailLeafletMap = null; }
       routesMarkerBySlug = new Map();
     }
 
@@ -2219,6 +2225,7 @@ const APP_HTML = `<!doctype html>
         maxZoom: 17,
         maxBounds: bounds,
         maxBoundsViscosity: 0.85,
+        zoomAnimation: false,
       });
 
       L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
@@ -2253,7 +2260,7 @@ const APP_HTML = `<!doctype html>
       });
 
       if (mapPlaces.length >= 2) {
-        leafletMap.fitBounds(L.latLngBounds(mapPlaces.map(p => [p.lat, p.lng])), { padding: [36, 36] });
+        leafletMap.fitBounds(L.latLngBounds(mapPlaces.map(p => [p.lat, p.lng])), { padding: [36, 36], animate: false });
       }
     }
 
@@ -2371,6 +2378,7 @@ const APP_HTML = `<!doctype html>
         maxZoom: 17,
         maxBounds: bounds,
         maxBoundsViscosity: 0.85,
+        zoomAnimation: false,
       });
 
       L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
@@ -2408,7 +2416,7 @@ const APP_HTML = `<!doctype html>
         }
       });
       if (allStopCoords.length >= 2) {
-        routesLeafletMap.fitBounds(L.latLngBounds(allStopCoords), { padding: [52, 52] });
+        routesLeafletMap.fitBounds(L.latLngBounds(allStopCoords), { padding: [52, 52], animate: false });
       }
 
       const legsByRoute = await Promise.all(activeRoutes.map(r => ensureRouteLegs(r)));
@@ -2435,7 +2443,7 @@ const APP_HTML = `<!doctype html>
       });
 
       if (focusCoords && focusCoords.length >= 2) {
-        routesLeafletMap.fitBounds(L.latLngBounds(focusCoords), { padding: [54, 54], maxZoom: 15 });
+        routesLeafletMap.fitBounds(L.latLngBounds(focusCoords), { padding: [54, 54], maxZoom: 15, animate: false });
       }
 
       if (state.routesMapView !== "both" && state.activeLegIdx !== -1) {
@@ -2594,7 +2602,7 @@ const APP_HTML = `<!doctype html>
       const passport = getPassport();
       const got = p.stamp && passport.find(s => s.code === p.stamp.code);
       const fb = p.fallbackImage || "/images/cover-museum.svg";
-      const hideVisitRequest = ["buzovgrad-megalith", "koprinka-dam", "tyulbeto-park", "shipka-memorial-church"].includes(p.slug);
+      const hideVisitRequest = ["buzovgrad-megalith", "koprinka-dam", "tyulbeto-park", "shipka-memorial-church", "lvova-cheshma"].includes(p.slug);
 
       let banner = "";
       if (stampResult === "unlocked") banner = \`<div class="banner" style="background:var(--pine-soft);color:var(--pine);border:1px solid var(--pine);"><span>✓ \${t.stampUnlocked}</span><button class="btn btn-primary" onclick="navigate('/passport')">\${t.ctaPassport}</button></div>\`;
