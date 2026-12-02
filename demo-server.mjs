@@ -17,7 +17,7 @@ const SECURITY_HEADERS = {
   "X-Content-Type-Options": "nosniff",
   "X-Frame-Options": "SAMEORIGIN",
   "Referrer-Policy": "strict-origin-when-cross-origin",
-  "Permissions-Policy": "camera=(self), geolocation=(), microphone=()",
+  "Permissions-Policy": "camera=(self), geolocation=(self), microphone=()",
 };
 
 const MIME_TYPES = {
@@ -26,6 +26,7 @@ const MIME_TYPES = {
   ".png": "image/png",
   ".webp": "image/webp",
   ".svg": "image/svg+xml; charset=utf-8",
+  ".js": "application/javascript; charset=utf-8",
 };
 
 const RATE_BUCKETS = new Map();
@@ -109,6 +110,65 @@ function parseSession(req) {
   } catch {
     return null;
   }
+}
+
+function signPassportCookie(stamps) {
+  const compact = (Array.isArray(stamps) ? stamps : []).slice(0, 40).map((s) => ({
+    code: String(s.code || ""),
+    slug: String(s.slug || ""),
+    at: String(s.at || ""),
+    gps: Boolean(s.gps),
+  }));
+  const payload = Buffer.from(JSON.stringify(compact), "utf8").toString("base64url");
+  const sig = crypto
+    .createHmac("sha256", `${SESSION_SECRET}:passport`)
+    .update(payload)
+    .digest("base64url");
+  return `${payload}.${sig}`;
+}
+
+function parsePassportCookie(req) {
+  const cookieHeader = req.headers.cookie || "";
+  const match = cookieHeader.match(/k365_passport=([^;]+)/);
+  if (!match) return [];
+  const [payload, sig] = match[1].split(".");
+  if (!payload || !sig) return [];
+  const expected = crypto
+    .createHmac("sha256", `${SESSION_SECRET}:passport`)
+    .update(payload)
+    .digest("base64url");
+  if (!timingSafeStringEqual(sig, expected)) return [];
+  try {
+    const arr = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
+    return Array.isArray(arr) ? arr.filter((x) => x && typeof x.code === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function buildPassportSetCookie(req, stamps, clear = false) {
+  const isHttps = String(req.headers["x-forwarded-proto"] || "").includes("https");
+  const sec = isHttps ? "; Secure" : "";
+  if (clear) {
+    return `k365_passport=; HttpOnly; Path=/; SameSite=Lax; Max-Age=0${sec}`;
+  }
+  return `k365_passport=${signPassportCookie(stamps)}; HttpOnly; Path=/; SameSite=Lax; Max-Age=31536000${sec}`;
+}
+
+function distanceMeters(lat1, lng1, lat2, lng2) {
+  const toRad = (deg) => (deg * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return 6371000 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function maxAllowedMeters(slug) {
+  return ["buzovgrad-megalith", "koprinka-dam", "shipka-freedom-monument", "tyulbeto-park"].includes(slug)
+    ? 1200
+    : 600;
 }
 
 const INITIAL_DATA = {
@@ -999,6 +1059,7 @@ const INITIAL_DATA = {
     },
   ],
   visitRequests: [],
+  settings: { strictGpsMode: false },
 };
 
 function loadStore() {
@@ -1059,6 +1120,10 @@ function loadStore() {
       }
       if (!Array.isArray(parsed.visitRequests)) {
         parsed.visitRequests = [];
+        changed = true;
+      }
+      if (!parsed.settings || typeof parsed.settings !== "object") {
+        parsed.settings = { strictGpsMode: false };
         changed = true;
       }
       if (changed) saveStore(parsed);
@@ -1257,6 +1322,7 @@ const APP_HTML = `<!doctype html>
     }
     .btn-primary { background: var(--rose); color: var(--bg-surface); }
     .btn-secondary { background: var(--bg-limestone); border-color: var(--border); color: var(--ink); }
+    .btn-gmaps { background: var(--royal); color: #FFF; border-color: var(--royal); }
     .btn:hover { opacity: 0.92; }
     .grid {
       display: grid;
@@ -1374,7 +1440,22 @@ const APP_HTML = `<!doctype html>
       height: 12px; width: 100%; background: var(--border); border-radius: 999px; overflow: hidden;
     }
     .progress-fill { height: 100%; background: var(--rose); border-radius: 999px; }
-    .admin-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); gap: 16px; }
+    .admin-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr)); gap: 16px; }
+    .qr-svg-box {
+      background: #FFF; border: 1px solid var(--border); border-radius: 12px;
+      padding: 12px; display: flex; align-items: center; justify-content: center;
+    }
+    .qr-svg-box svg { width: 176px; height: 176px; display: block; }
+    .qr-plaque-head { font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--rose); }
+    .qr-plaque-foot { font-size: 11.5px; color: var(--ink-muted); line-height: 1.35; }
+    .scanner-box {
+      margin-top: 16px; padding: 16px; border: 1.5px dashed var(--rose); border-radius: 14px;
+      background: var(--bg-limestone); display: flex; flex-direction: column; gap: 10px;
+    }
+    .scanner-video {
+      width: 100%; max-width: 420px; border-radius: 12px; background: #141210;
+      aspect-ratio: 4 / 3; object-fit: cover; align-self: center; display: block;
+    }
     .qr-preview {
       background: var(--bg-limestone); border: 1px dashed var(--border);
       border-radius: 12px; padding: 10px 12px; font-size: 11px;
@@ -1383,6 +1464,25 @@ const APP_HTML = `<!doctype html>
     footer {
       border-top: 1px solid var(--border); background: var(--bg-muted); padding: 22px 0;
       font-size: 13px; color: var(--ink-muted);
+    }
+    @media print {
+      header, footer, .no-print { display: none !important; }
+      body { background: #FFF !important; }
+      main { padding: 0 !important; }
+      .container { max-width: 100% !important; padding: 0 8px !important; }
+      .admin-grid {
+        display: grid !important; grid-template-columns: repeat(2, 1fr) !important;
+        gap: 14px !important; margin-top: 0 !important;
+      }
+      .qr-plaque {
+        break-inside: avoid; page-break-inside: avoid;
+        border: 2px solid #221E1C !important; border-radius: 14px !important;
+        padding: 16px !important; box-shadow: none !important;
+      }
+      .qr-svg-box { border: none !important; padding: 6px !important; }
+      .qr-svg-box svg { width: 160px !important; height: 160px !important; }
+      body.printing-one .admin-grid { grid-template-columns: 1fr !important; max-width: 440px; margin: 20px auto !important; }
+      body.printing-one .qr-plaque:not(.print-selected) { display: none !important; }
     }
     @media (max-width: 640px) {
       header { position: static; }
@@ -1444,9 +1544,8 @@ const APP_HTML = `<!doctype html>
   </footer>
 
   <script>
-    const PASSPORT_KEY = "kazanlak365_passport_v1";
     const LANG_KEY = "kazanlak365_lang";
-    let state = { places: [], routes: [], adminAuthenticated: false, lang: localStorage.getItem(LANG_KEY) || "bg", kind: "all", season: "all", q: "", routesMapView: "r1", activeLegIdx: -1, selectedPlaceId: null, passportFilter: "all" };
+    let state = { places: [], routes: [], passport: [], strictGpsMode: false, adminAuthenticated: false, lang: localStorage.getItem(LANG_KEY) || "bg", kind: "all", season: "all", q: "", routesMapView: "r1", activeLegIdx: -1, selectedPlaceId: null, passportFilter: "all", scannerOpen: false };
 
     const TEXT = {
       bg: {
@@ -1462,10 +1561,12 @@ const APP_HTML = `<!doctype html>
         hours: "Работно време", address: "Локация", back: "Назад",
         directions: "Отвори в Google Maps",
         detailsBtn: "Детайли", directionsBtn: "Навигация",
-        stampUnlocked: "Печатът е добавен успешно във вашия Дигитален паспорт!",
-        stampAlready: "Вече притежавате този печат в паспорта си.",
-        stampInvalid: "Невалиден QR токен.",
-        stampLockedHint: "Дигитален печат: сканирайте QR кода на място.",
+        stampUnlocked: "Печатът е потвърден и добавен във вашия Дигитален паспорт!",
+        stampAlready: "Този печат вече е потвърден във вашия паспорт.",
+        stampInvalid: "Невалиден или подправен QR токен. Печатът не може да бъде добавен.",
+        stampTooFar: "Намирате се твърде далеч от обекта (~DIST м). Строгият GPS режим изисква да сте на място.",
+        stampGpsRequired: "Строгият GPS режим изисква да разрешите локация в браузъра, за да потвърдите посещението на място.",
+        stampLockedHint: "Дигитален печат: сканирайте физическия QR код на място.",
         routesTitle: "Туристически маршрути (2 маршрута по 5 спирки)",
         stops: "Спирки по маршрута",
         kmUnit: "км", minUnit: "мин", mUnit: "м",
@@ -1492,7 +1593,14 @@ const APP_HTML = `<!doctype html>
         sendRequest: "Изпрати заявка за посещение",
         requestSent: "Заявката за посещение е записана успешно! За бързо потвърждение използвайте и посочените официални контакти на обекта.",
         passportTitle: "Дигитален паспорт",
-        qrToolsSummary: "Тест на QR код / Опции",
+        scanQrBtn: "Сканирай QR код на място",
+        stopScanBtn: "Затвори камерата",
+        scannerHint: "Насочете камерата към физическата QR табела на обекта — или сканирайте директно с камерата на телефона си.",
+        scannerDenied: "Няма достъп до камера в този браузър. Можете да сканирате QR табелата директно с камерата на телефона си.",
+        passportAntiCheatNote: "За да няма злоупотреби, печатите не могат да се отмятат ръчно — отключват се единствено след сканиране на оригиналния подписан QR код на място.",
+        qrVerifiedBadge: "✓ Потвърден QR",
+        qrGpsVerifiedBadge: "✓ QR + GPS на място",
+        lockedScanHint: "Сканирайте QR табелата на място",
         collectedStatus: "✓ Събран",
         lockedStatus: "Несъбран",
         viewPlace: "Виж обекта",
@@ -1505,12 +1613,10 @@ const APP_HTML = `<!doctype html>
         ],
         filterAll: "Всички", filterCollected: "Събрани", filterRemaining: "Оставащи",
         resetPassport: "Нулирай паспорта",
-        pasteQr: "Постави QR линк за тест (/places/...?stamp=...)",
-        testBtn: "Отвори",
+        resetConfirm: "Сигурни ли сте, че искате да изчистите събраните печати от това устройство?",
         mapTitle: "Карта на обектите в Община Казанлък",
         mapSub: "Всички забележителности, събития и партньори — кликнете маркер за детайли",
         noOverlay: "Без маршрут",
-        adminDemoBtn: "Админ QR демо",
         footerNote: "Казанлък 365 — Туристически пътеводител за Община Казанлък",
         adminPortal: "Админ портал",
         docTitle: "Казанлък 365 | Туристически пътеводител",
@@ -1521,7 +1627,9 @@ const APP_HTML = `<!doctype html>
         route1Short: "Маршрут 1: История",
         route2Short: "Маршрут 2: Музеи и Шипка",
         bothRoutesTab: "И двата маршрута",
-        driveFullRoute: "Навигация с кола (Google Maps)",
+        driveFullRoute: "Навигирай целия маршрут в Google Maps",
+        driveStageGmaps: "Навигирай етапа в Google Maps",
+        openStopGmaps: "Google Maps",
         showOnRouteMap: "Покажи на картата",
         routeExplorerTitle: "Интерактивна карта на маршрутите",
         routeExplorerSub: "Изберете маршрут и етап (1→2, 2→3...), за да видите посоката и инструкциите за завои.",
@@ -1549,10 +1657,12 @@ const APP_HTML = `<!doctype html>
         hours: "Opening Hours", address: "Location", back: "Back",
         directions: "Open in Google Maps",
         detailsBtn: "Details", directionsBtn: "Directions",
-        stampUnlocked: "Stamp unlocked and saved to your Digital Passport!",
-        stampAlready: "You already collected this stamp.",
-        stampInvalid: "Invalid QR token.",
-        stampLockedHint: "Digital stamp: scan the QR code on site.",
+        stampUnlocked: "Stamp verified and unlocked in your Digital Passport!",
+        stampAlready: "This stamp is already verified in your passport.",
+        stampInvalid: "Invalid or forged QR token. Stamp could not be verified.",
+        stampTooFar: "You are too far from the landmark (~DIST m). Strict GPS mode requires on-site presence.",
+        stampGpsRequired: "Strict GPS mode requires location permission in your browser to confirm on-site presence.",
+        stampLockedHint: "Digital stamp: scan the physical QR code on site.",
         routesTitle: "Tourist Routes (2 routes, 5 stops each)",
         stops: "Route Stops",
         kmUnit: "km", minUnit: "min", mUnit: "m",
@@ -1579,7 +1689,14 @@ const APP_HTML = `<!doctype html>
         sendRequest: "Send Visit Request",
         requestSent: "Your visit request has been saved! For quick confirmation, you can also reach the host via the official contact details above.",
         passportTitle: "Digital Passport",
-        qrToolsSummary: "QR Test & Options",
+        scanQrBtn: "Scan On-Site QR Code",
+        stopScanBtn: "Close Camera",
+        scannerHint: "Point your camera at the physical QR plaque on site — or scan directly with your phone's camera app.",
+        scannerDenied: "Camera access is unavailable. You can scan the plaque directly with your phone's native camera app.",
+        passportAntiCheatNote: "Anti-cheat protection: stamps cannot be manually checked off and unlock only by scanning the signed physical QR plaque on site.",
+        qrVerifiedBadge: "✓ Verified QR",
+        qrGpsVerifiedBadge: "✓ QR + GPS on site",
+        lockedScanHint: "Scan physical QR plaque on site",
         collectedStatus: "✓ Collected",
         lockedStatus: "Locked",
         viewPlace: "View place",
@@ -1592,12 +1709,10 @@ const APP_HTML = `<!doctype html>
         ],
         filterAll: "All", filterCollected: "Collected", filterRemaining: "Remaining",
         resetPassport: "Reset Passport",
-        pasteQr: "Paste QR link to test (/places/...?stamp=...)",
-        testBtn: "Open",
+        resetConfirm: "Clear your collected stamps from this device?",
         mapTitle: "Kazanlak Places Map",
         mapSub: "All landmarks, events, and partners in Kazanlak Municipality — click any pin for details",
         noOverlay: "No route overlay",
-        adminDemoBtn: "Admin QR Demo",
         footerNote: "Kazanlak 365 — Regional Tourism Guide for Kazanlak Municipality",
         adminPortal: "Admin Portal",
         docTitle: "Kazanlak 365 | Regional Tourism Guide",
@@ -1608,7 +1723,9 @@ const APP_HTML = `<!doctype html>
         route1Short: "Route 1: History",
         route2Short: "Route 2: Museums & Shipka",
         bothRoutesTab: "Both Routes",
-        driveFullRoute: "Drive Full Route (Google Maps)",
+        driveFullRoute: "Navigate Full Route in Google Maps",
+        driveStageGmaps: "Navigate Stage in Google Maps",
+        openStopGmaps: "Google Maps",
         showOnRouteMap: "Show on Map",
         routeExplorerTitle: "Interactive Route Map",
         routeExplorerSub: "Pick a route and stage (1→2, 2→3...) to view travel direction and turn-by-turn directions.",
@@ -1635,17 +1752,21 @@ const APP_HTML = `<!doctype html>
     }
 
     function getPassport() {
-      try {
-        const arr = JSON.parse(localStorage.getItem(PASSPORT_KEY) || "[]");
-        return Array.isArray(arr) ? arr : [];
-      } catch { return []; }
+      return Array.isArray(state.passport) ? state.passport : [];
     }
-    function saveStamp(record) {
-      const list = getPassport();
-      if (list.some(x => x.code === record.code)) return { already: true, list };
-      const next = [record, ...list];
-      localStorage.setItem(PASSPORT_KEY, JSON.stringify(next));
-      return { already: false, list: next };
+    const vendorCache = new Map();
+    function loadVendorScript(src) {
+      if (vendorCache.has(src)) return vendorCache.get(src);
+      const p = new Promise((resolve, reject) => {
+        const s = document.createElement("script");
+        s.src = src;
+        s.async = true;
+        s.onload = resolve;
+        s.onerror = reject;
+        document.head.appendChild(s);
+      });
+      vendorCache.set(src, p);
+      return p;
     }
     function setLang(l) {
       state.lang = l;
@@ -1669,6 +1790,8 @@ const APP_HTML = `<!doctype html>
       }
       state.places = data.places;
       state.routes = data.routes;
+      state.passport = Array.isArray(data.passport) ? data.passport : [];
+      state.strictGpsMode = Boolean(data.strictGpsMode);
       state.adminAuthenticated = data.adminAuthenticated;
       if (!state.selectedPlaceId && state.places[0]) state.selectedPlaceId = state.places[0].id;
     }
@@ -1822,10 +1945,15 @@ const APP_HTML = `<!doctype html>
 
     function buildRouteGoogleMapsUrl(stops) {
       if (!stops || stops.length < 2) return "https://www.google.com/maps";
-      const origin = stops[0].lat + "," + stops[0].lng;
+      if (!stops || stops.length === 0) return "https://www.google.com/maps";
       const dest = stops[stops.length - 1].lat + "," + stops[stops.length - 1].lng;
-      const mid = stops.slice(1, -1).map(s => s.lat + "," + s.lng).join("|");
-      return "https://www.google.com/maps/dir/?api=1&origin=" + encodeURIComponent(origin) + "&destination=" + encodeURIComponent(dest) + (mid ? "&waypoints=" + encodeURIComponent(mid) : "") + "&travelmode=driving";
+      const waypoints = stops.slice(0, -1).map(s => s.lat + "," + s.lng).join("|");
+      return "https://www.google.com/maps/dir/?api=1&destination=" + encodeURIComponent(dest) + (waypoints ? "&waypoints=" + encodeURIComponent(waypoints) : "") + "&travelmode=driving&dir_action=navigate";
+    }
+
+    function buildLegGoogleMapsUrl(leg) {
+      if (!leg || !leg.from || !leg.to) return "https://www.google.com/maps";
+      return "https://www.google.com/maps/dir/?api=1&origin=" + encodeURIComponent(leg.from.lat + "," + leg.from.lng) + "&destination=" + encodeURIComponent(leg.to.lat + "," + leg.to.lng) + "&travelmode=" + (leg.isWalk ? "walking" : "driving") + "&dir_action=navigate";
     }
 
     function createNumberedPinIcon(num, color, got) {
@@ -1845,7 +1973,10 @@ const APP_HTML = `<!doctype html>
           \${badgeLabel ? \`<div style="display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;color:#FFF;background:\${badgeColor || '#B31B2C'};margin-bottom:5px;">\${esc(badgeLabel)}</div>\` : ""}
           <div style="font-weight:700;font-size:13.5px;color:#221E1C;line-height:1.3;">\${esc(tObj(p,'nameBg','nameEn'))}</div>
           <div style="font-size:11.5px;color:#625A53;margin:4px 0 8px;line-height:1.35;">\${esc(tObj(p,'addressBg','addressEn'))}</div>
-          <button class="btn btn-primary" style="width:100%;padding:6px 10px;font-size:12px;" onclick="navigate('/places/\${p.slug}')">\${t.readMore} →</button>
+          <div style="display:flex;gap:6px;">
+            <button class="btn btn-primary" style="flex:1;padding:6px 10px;font-size:12px;" onclick="navigate('/places/\${p.slug}')">\${t.readMore} →</button>
+            <a class="btn btn-gmaps" style="padding:6px 9px;font-size:11.5px;" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=\${p.lat},\${p.lng}&dir_action=navigate">Maps ↗</a>
+          </div>
         </div>
       \`;
     }
@@ -2215,7 +2346,10 @@ const APP_HTML = `<!doctype html>
             </div>
           \`).join("")}
         </div>
-        <button class="chip" style="align-self:flex-start;font-size:12px;" onclick="selectRouteLeg(-1)">\${t.backToAllStops}</button>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <a class="btn btn-gmaps" style="flex:1;font-size:12.5px;padding:8px 12px;" target="_blank" rel="noopener" href="\${buildLegGoogleMapsUrl(leg)}">🧭 \${t.driveStageGmaps} ↗</a>
+          <button class="chip" style="font-size:12px;" onclick="selectRouteLeg(-1)">\${t.backToAllStops}</button>
+        </div>
       \`;
     }
 
@@ -2322,7 +2456,10 @@ const APP_HTML = `<!doctype html>
       const isBlue = activeSingle && activeSingle.id === "r2";
 
       return \`
-        <h1 style="font-size:32px;">\${t.routesTitle}</h1>
+        <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;align-items:center;">
+          <h1 style="font-size:32px;">\${t.routesTitle}</h1>
+          \${activeSingle ? \`<a class="btn btn-gmaps" target="_blank" rel="noopener" href="\${buildRouteGoogleMapsUrl(activeStops)}">🧭 \${t.driveFullRoute} ↗</a>\` : ""}
+        </div>
 
         <section class="card" style="padding:22px;margin-top:18px;">
           <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;align-items:center;">
@@ -2355,9 +2492,9 @@ const APP_HTML = `<!doctype html>
                     <div style="padding:14px;border-radius:12px;border:1px solid var(--border);border-left:4px solid \${clr};background:var(--bg-limestone);display:flex;flex-direction:column;gap:8px;">
                       <div style="font-weight:700;font-size:15px;">\${esc(tObj(rt,'nameBg','nameEn'))}</div>
                       <div style="font-size:12px;color:var(--ink-muted);">\${t.modes[rt.mode] || rt.mode} • \${rt.distanceKm} \${t.kmUnit} • \${rt.durationMin} \${t.minUnit}</div>
-                      <div style="display:flex;gap:8px;flex-wrap:wrap;">
-                        <button class="chip" style="font-size:12px;padding:5px 11px;" onclick="state.routesMapView='\${rt.id}';state.activeLegIdx=-1;render();">\${t.showOnRouteMap}</button>
-                        <a class="chip" style="font-size:12px;padding:5px 11px;color:\${clr};" target="_blank" rel="noopener" href="\${buildRouteGoogleMapsUrl(stp)}">Google Maps ↗</a>
+                      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                        <button class="chip" style="font-size:12px;padding:6px 12px;" onclick="state.routesMapView='\${rt.id}';state.activeLegIdx=-1;render();">\${t.showOnRouteMap}</button>
+                        <a class="btn btn-gmaps" style="font-size:12px;padding:6px 12px;" target="_blank" rel="noopener" href="\${buildRouteGoogleMapsUrl(stp)}">🧭 \${t.openStopGmaps} ↗</a>
                       </div>
                     </div>
                   \`;
@@ -2391,7 +2528,7 @@ const APP_HTML = `<!doctype html>
                     \`).join("")}
                   </div>
                 \`}
-                <a class="btn btn-primary" style="margin-top:auto;" target="_blank" rel="noopener" href="\${buildRouteGoogleMapsUrl(activeStops)}">\${t.driveFullRoute} ↗</a>
+                <a class="btn btn-gmaps" style="margin-top:auto;" target="_blank" rel="noopener" href="\${buildRouteGoogleMapsUrl(activeStops)}">🧭 \${t.driveFullRoute} ↗</a>
               \` : ""}
             </aside>
           </div>
@@ -2407,17 +2544,21 @@ const APP_HTML = `<!doctype html>
             <div style="background:var(--gold-soft);padding:10px 14px;border-radius:10px;font-size:13px;"><strong>\${t.bestTime}:</strong> \${esc(tObj(activeSingle,'bestTimeBg','bestTimeEn'))}</div>
           </section>
         \` : \`
-          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px;margin-top:20px;">
-            \${state.routes.map(r => \`
-              <section class="card" style="padding:20px;display:flex;flex-direction:column;gap:10px;">
-                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-                  <strong style="font-size:18px;">\${esc(tObj(r,'nameBg','nameEn'))}</strong>
-                  <span class="pill \${r.id === 'r2' ? 'pill-royal' : 'pill-rose'}">\${r.distanceKm} \${t.kmUnit} • \${r.durationMin} \${t.minUnit}</span>
-                </div>
-                <p style="color:var(--ink-muted);font-size:13.5px;margin:0;">\${esc(tObj(r,'descBg','descEn'))}</p>
-                <div style="background:var(--gold-soft);padding:8px 12px;border-radius:10px;font-size:12.5px;"><strong>\${t.bestTime}:</strong> \${esc(tObj(r,'bestTimeBg','bestTimeEn'))}</div>
-              </section>
-            \`).join("")}
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%, 300px),1fr));gap:16px;margin-top:20px;">
+            \${state.routes.map(r => {
+              const stp = r.stopSlugs.map(sl => state.places.find(p => p.slug === sl)).filter(Boolean);
+              return \`
+                <section class="card" style="padding:20px;display:flex;flex-direction:column;gap:10px;">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+                    <strong style="font-size:18px;">\${esc(tObj(r,'nameBg','nameEn'))}</strong>
+                    <span class="pill \${r.id === 'r2' ? 'pill-royal' : 'pill-rose'}">\${r.distanceKm} \${t.kmUnit} • \${r.durationMin} \${t.minUnit}</span>
+                  </div>
+                  <p style="color:var(--ink-muted);font-size:13.5px;margin:0;">\${esc(tObj(r,'descBg','descEn'))}</p>
+                  <div style="background:var(--gold-soft);padding:8px 12px;border-radius:10px;font-size:12.5px;"><strong>\${t.bestTime}:</strong> \${esc(tObj(r,'bestTimeBg','bestTimeEn'))}</div>
+                  <a class="btn btn-gmaps" style="align-self:flex-start;margin-top:auto;" target="_blank" rel="noopener" href="\${buildRouteGoogleMapsUrl(stp)}">🧭 \${t.driveFullRoute} ↗</a>
+                </section>
+              \`;
+            }).join("")}
           </div>
         \`}
       \`;
@@ -2558,6 +2699,107 @@ const APP_HTML = `<!doctype html>
       \`;
     }
 
+    let qrStream = null;
+    let qrRaf = 0;
+
+    function stopQrScanner() {
+      if (qrRaf) { cancelAnimationFrame(qrRaf); qrRaf = 0; }
+      if (qrStream) {
+        qrStream.getTracks().forEach(tr => tr.stop());
+        qrStream = null;
+      }
+      state.scannerOpen = false;
+    }
+
+    function parseScannedQr(raw) {
+      try {
+        const u = String(raw || "").startsWith("http") ? new URL(raw) : new URL(String(raw || ""), location.origin);
+        if (u.origin !== location.origin) return null;
+        if (u.pathname === "/passport" && u.searchParams.get("checkin") && u.searchParams.get("t")) {
+          return u.pathname + u.search;
+        }
+        if (u.pathname.startsWith("/places/") && u.searchParams.get("stamp")) {
+          return u.pathname + u.search;
+        }
+        return null;
+      } catch {
+        return null;
+      }
+    }
+
+    async function toggleQrScanner() {
+      if (state.scannerOpen) {
+        stopQrScanner();
+        render();
+        return;
+      }
+      state.scannerOpen = true;
+      render();
+      const statusEl = document.getElementById("qr-scan-status");
+      const video = document.getElementById("qr-scan-video");
+      const t = TEXT[state.lang];
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !video) {
+        if (statusEl) statusEl.textContent = t.scannerDenied;
+        return;
+      }
+      try {
+        qrStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false });
+        video.srcObject = qrStream;
+        await video.play();
+        let detector = null;
+        if (window.BarcodeDetector) {
+          try { detector = new window.BarcodeDetector({ formats: ["qr_code"] }); } catch {}
+        }
+        if (!detector) {
+          await loadVendorScript("/vendor/jsQR.min.js");
+        }
+        const canvas = document.createElement("canvas");
+        const ctx = canvas.getContext("2d", { willReadFrequently: true });
+        const tick = async () => {
+          if (!state.scannerOpen || !qrStream) return;
+          if (video.readyState >= 2 && video.videoWidth > 0) {
+            let decoded = null;
+            if (detector) {
+              try {
+                const hits = await detector.detect(video);
+                if (hits && hits[0] && hits[0].rawValue) decoded = hits[0].rawValue;
+              } catch {}
+            } else if (window.jsQR) {
+              canvas.width = video.videoWidth;
+              canvas.height = video.videoHeight;
+              ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+              const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+              const hit = window.jsQR(imgData.data, imgData.width, imgData.height, { inversionAttempts: "dontInvert" });
+              if (hit && hit.data) decoded = hit.data;
+            }
+            if (decoded) {
+              const targetPath = parseScannedQr(decoded);
+              if (targetPath) {
+                stopQrScanner();
+                navigate(targetPath);
+                return;
+              }
+            }
+          }
+          qrRaf = requestAnimationFrame(tick);
+        };
+        qrRaf = requestAnimationFrame(tick);
+      } catch {
+        if (statusEl) statusEl.textContent = t.scannerDenied;
+      }
+    }
+
+    async function resetPassport() {
+      const t = TEXT[state.lang];
+      if (!confirm(t.resetConfirm)) return;
+      const res = await fetch("/api/passport/reset", { method: "POST" });
+      if (res.ok) {
+        state.passport = [];
+        lastStampBanner = null;
+        render();
+      }
+    }
+
     function renderPassport() {
       const t = TEXT[state.lang];
       const passport = getPassport();
@@ -2577,7 +2819,35 @@ const APP_HTML = `<!doctype html>
         ? '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#2E5A44" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>'
         : '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#665E57" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>';
 
+      let checkBanner = "";
+      if (lastStampBanner) {
+        const b = lastStampBanner;
+        if (b.status === "unlocked" || b.status === "already") {
+          const msg = b.status === "unlocked" ? t.stampUnlocked : t.stampAlready;
+          checkBanner = \`
+            <div class="banner" style="background:var(--pine-soft);color:var(--pine);border:1px solid var(--pine);">
+              <div>
+                <div>✓ \${esc(msg)}</div>
+                <div style="font-size:12.5px;margin-top:3px;"><strong>\${esc(b.placeName)}</strong> \${b.gpsVerified ? " • " + t.qrGpsVerifiedBadge : ""}</div>
+              </div>
+              <button class="btn btn-secondary" style="font-size:12px;padding:6px 12px;" onclick="lastStampBanner=null;render();">OK</button>
+            </div>
+          \`;
+        } else {
+          let errMsg = t.stampInvalid;
+          if (b.status === "too_far") errMsg = t.stampTooFar.replace("DIST", String(b.distanceM ?? "?"));
+          if (b.status === "gps_required") errMsg = t.stampGpsRequired;
+          checkBanner = \`
+            <div class="banner" style="background:var(--rose-soft);color:var(--rose);border:1px solid var(--rose);">
+              <div>✕ \${esc(errMsg)}</div>
+              <button class="btn btn-secondary" style="font-size:12px;padding:6px 12px;" onclick="lastStampBanner=null;render();">OK</button>
+            </div>
+          \`;
+        }
+      }
+
       return \`
+        \${checkBanner}
         <section class="card" style="padding:26px;">
           <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:14px;align-items:center;">
             <div>
@@ -2587,21 +2857,20 @@ const APP_HTML = `<!doctype html>
                 <span style="color:var(--ink-muted);font-size:14px;font-weight:600;">\${count} / \${stampable.length} (\${pct}%)</span>
               </div>
             </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+              <button class="btn btn-primary" onclick="toggleQrScanner()">📷 \${state.scannerOpen ? t.stopScanBtn : t.scanQrBtn}</button>
+              \${count > 0 ? \`<button class="btn btn-secondary" style="font-size:13px;" onclick="resetPassport()">\${t.resetPassport}</button>\` : ""}
+            </div>
           </div>
           <div class="progress-track" style="margin-top:16px;"><div class="progress-fill" style="width:\${pct}%;"></div></div>
-          <details style="margin-top:14px;">
-            <summary style="cursor:pointer;font-size:13px;font-weight:600;color:var(--ink-muted);">\${t.qrToolsSummary}</summary>
-            <div style="margin-top:12px;display:flex;flex-direction:column;gap:10px;">
-              <form style="display:flex;gap:8px;flex-wrap:wrap;" onsubmit="event.preventDefault();const v=this.qr.value.trim();if(v){const u=v.startsWith('http')?new URL(v).pathname+new URL(v).search:v;navigate(u);}">
-                <input class="input" name="qr" style="flex:1;min-width:220px;" placeholder="\${t.pasteQr}" />
-                <button class="btn btn-primary" type="submit">\${t.testBtn}</button>
-              </form>
-              <div style="display:flex;gap:8px;flex-wrap:wrap;">
-                <button class="btn btn-secondary" onclick="navigate('/admin')">\${t.adminDemoBtn}</button>
-                <button class="btn btn-secondary" onclick="localStorage.removeItem(PASSPORT_KEY);render();">\${t.resetPassport}</button>
-              </div>
+          <p style="font-size:12.5px;color:var(--ink-muted);margin:12px 0 0;">🔒 \${t.passportAntiCheatNote}</p>
+
+          \${state.scannerOpen ? \`
+            <div class="scanner-box">
+              <video id="qr-scan-video" class="scanner-video" playsinline muted></video>
+              <div id="qr-scan-status" style="font-size:13px;color:var(--ink-muted);text-align:center;">\${t.scannerHint}</div>
             </div>
-          </details>
+          \` : ""}
         </section>
 
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:18px;">
@@ -2620,13 +2889,13 @@ const APP_HTML = `<!doctype html>
                   <div style="width:42px;height:42px;border-radius:999px;display:flex;align-items:center;justify-content:center;background:\${rec?'var(--pine-soft)':'var(--bg-muted)'};border:1.5px solid \${rec?'var(--pine)':'var(--border)'};">
                     \${sealSvg(Boolean(rec))}
                   </div>
-                  <span class="pill \${rec?'pill-pine':'pill-muted'}">\${rec ? t.collectedStatus : t.lockedStatus}</span>
+                  <span class="pill \${rec?'pill-pine':'pill-muted'}">\${rec ? (rec.gps ? t.qrGpsVerifiedBadge : t.qrVerifiedBadge) : t.lockedStatus}</span>
                 </div>
                 <h3 style="margin-top:14px;font-size:19px;">\${esc(tObj(p.stamp,'titleBg','titleEn'))}</h3>
                 <p style="font-size:13px;color:var(--ink-muted);margin:6px 0 0;">\${esc(tObj(p,'nameBg','nameEn'))}</p>
                 <div style="margin-top:auto;padding-top:12px;display:flex;justify-content:space-between;font-size:12px;color:var(--ink-muted);">
                   <span style="font-weight:600;color:var(--rose);">\${t.viewPlace} →</span>
-                  <span>\${p.stamp.code}</span>
+                  <span>\${rec ? (rec.at ? rec.at.slice(0, 10) : p.stamp.code) : t.lockedScanHint}</span>
                 </div>
               </div>
             \`;
@@ -2635,17 +2904,139 @@ const APP_HTML = `<!doctype html>
       \`;
     }
 
+    function makeQrSvg(fullUrl) {
+      if (!window.qrcode) return '<div style="font-size:12px;color:var(--ink-muted);">QR loading...</div>';
+      const qr = window.qrcode(0, "Q");
+      qr.addData(fullUrl);
+      qr.make();
+      const n = qr.getModuleCount();
+      const pad = 2;
+      const total = n + pad * 2;
+      let rects = "";
+      for (let r = 0; r < n; r++) {
+        for (let c = 0; c < n; c++) {
+          if (qr.isDark(r, c)) {
+            rects += '<rect x="' + (c + pad) + '" y="' + (r + pad) + '" width="1" height="1"/>';
+          }
+        }
+      }
+      return '<svg viewBox="0 0 ' + total + ' ' + total + '" shape-rendering="crispEdges"><rect width="' + total + '" height="' + total + '" fill="#FFFFFF"/><g fill="#221E1C">' + rects + '</g></svg>';
+    }
+
+    async function downloadPlaquePng(slug, nameBg, addressBg, code, scanPath) {
+      await loadVendorScript("/vendor/qrcode.min.js");
+      const fullUrl = location.origin + scanPath;
+      const qr = window.qrcode(0, "Q");
+      qr.addData(fullUrl);
+      qr.make();
+      const n = qr.getModuleCount();
+      const canvas = document.createElement("canvas");
+      canvas.width = 900;
+      canvas.height = 1120;
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "#FAF7F2";
+      ctx.fillRect(0, 0, 900, 1120);
+      ctx.strokeStyle = "#B31B2C";
+      ctx.lineWidth = 10;
+      ctx.strokeRect(24, 24, 852, 1072);
+
+      ctx.fillStyle = "#B31B2C";
+      ctx.font = "bold 28px Segoe UI, Arial, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("КАЗАНЛЪК 365 • ДИГИТАЛЕН ПАСПОРТ", 450, 92);
+
+      ctx.fillStyle = "#221E1C";
+      ctx.font = "bold 34px Segoe UI, Arial, sans-serif";
+      const words = String(nameBg || "").split(/\s+/);
+      let line = "", y = 152;
+      for (const w of words) {
+        const test = line ? line + " " + w : w;
+        if (ctx.measureText(test).width > 760) {
+          ctx.fillText(line, 450, y);
+          line = w;
+          y += 42;
+        } else {
+          line = test;
+        }
+      }
+      if (line) { ctx.fillText(line, 450, y); y += 40; }
+
+      ctx.fillStyle = "#625A53";
+      ctx.font = "22px Segoe UI, Arial, sans-serif";
+      ctx.fillText(String(addressBg || "").slice(0, 62), 450, Math.min(258, y + 6));
+
+      ctx.fillStyle = "#FFFFFF";
+      ctx.fillRect(150, 286, 600, 600);
+      ctx.strokeStyle = "#E5DDD0";
+      ctx.lineWidth = 3;
+      ctx.strokeRect(150, 286, 600, 600);
+
+      const boxSize = 540;
+      const cell = boxSize / n;
+      const ox = 180, oy = 316;
+      ctx.fillStyle = "#221E1C";
+      for (let r = 0; r < n; r++) {
+        for (let c = 0; c < n; c++) {
+          if (qr.isDark(r, c)) {
+            ctx.fillRect(Math.floor(ox + c * cell), Math.floor(oy + r * cell), Math.ceil(cell), Math.ceil(cell));
+          }
+        }
+      }
+
+      ctx.fillStyle = "#221E1C";
+      ctx.font = "bold 26px Segoe UI, Arial, sans-serif";
+      ctx.fillText("Код на печат: " + code, 450, 948);
+      ctx.fillStyle = "#625A53";
+      ctx.font = "22px Segoe UI, Arial, sans-serif";
+      ctx.fillText("Сканирайте QR кода с камерата си на място,", 450, 1002);
+      ctx.fillText("за да отключите печата в своя паспорт.", 450, 1034);
+
+      const a = document.createElement("a");
+      a.download = slug + "-qr-plaque.png";
+      a.href = canvas.toDataURL("image/png");
+      a.click();
+    }
+
+    function printSinglePlaque(slug) {
+      const el = document.getElementById("plaque-" + slug);
+      if (!el) return;
+      document.body.classList.add("printing-one");
+      el.classList.add("print-selected");
+      const cleanup = () => {
+        document.body.classList.remove("printing-one");
+        el.classList.remove("print-selected");
+      };
+      window.addEventListener("afterprint", cleanup, { once: true });
+      window.print();
+      setTimeout(cleanup, 1500);
+    }
+
+    async function toggleStrictGps(checked) {
+      const res = await fetch("/api/admin/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ strictGpsMode: Boolean(checked) }),
+      });
+      if (res.ok) {
+        state.strictGpsMode = Boolean(checked);
+        const badge = document.getElementById("gps-mode-status");
+        if (badge) badge.textContent = state.strictGpsMode ? "Активен (GPS радиус на място)" : "Стандартен (подписан QR код)";
+      }
+    }
+
+    let cachedQrItems = [];
+
     async function renderAdmin() {
       if (!state.adminAuthenticated) {
         return \`
           <section class="card" style="max-width:420px;margin:40px auto;padding:28px;">
             <h1 style="font-size:26px;">Admin Login</h1>
-            <p style="font-size:13px;color:var(--ink-muted);">Default: admin@kazanlak365.bg / Kazanlak365!</p>
+            <p style="font-size:13px;color:var(--ink-muted);">Влезте с администраторския акаунт за достъп до физическите QR табели и заявките за посещение.</p>
             <form id="login-form" style="display:flex;flex-direction:column;gap:12px;margin-top:16px;" onsubmit="submitLogin(event)">
-              <input class="input" type="email" id="adm-email" value="admin@kazanlak365.bg" required />
-              <input class="input" type="password" id="adm-pass" value="Kazanlak365!" required />
+              <input class="input" type="email" id="adm-email" placeholder="Имейл" required />
+              <input class="input" type="password" id="adm-pass" placeholder="Парола" required />
               <div id="adm-err" style="color:var(--rose);font-size:13px;"></div>
-              <button class="btn btn-primary" type="submit">Sign In</button>
+              <button class="btn btn-primary" type="submit">Вход</button>
             </form>
           </section>
         \`;
@@ -2654,63 +3045,87 @@ const APP_HTML = `<!doctype html>
       const [qrRes, reqRes] = await Promise.all([
         fetch("/api/admin/qr"),
         fetch("/api/admin/visit-requests"),
+        loadVendorScript("/vendor/qrcode.min.js").catch(() => null),
       ]);
       const qrData = await qrRes.json();
       const reqData = await reqRes.json();
+      cachedQrItems = Array.isArray(qrData.items) ? qrData.items : [];
+      if (qrData.settings) state.strictGpsMode = Boolean(qrData.settings.strictGpsMode);
       const visitReqs = Array.isArray(reqData.items) ? reqData.items : [];
 
       return \`
-        <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;align-items:center;">
+        <div class="no-print" style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;align-items:center;">
           <div>
-            <h1 style="font-size:30px;">Admin Portal & QR Studio</h1>
-            <p style="margin:4px 0 0;color:var(--ink-muted);font-size:14px;">Click <strong>Demo Scan</strong> on any card to test scanning that QR code and collecting its stamp.</p>
+            <h1 style="font-size:30px;">Админ портал и QR студио за печат</h1>
+            <p style="margin:4px 0 0;color:var(--ink-muted);font-size:14px;">Всяка табела съдържа криптографски подписан QR код. Разпечатайте за физически монтаж на обектите или изтеглете PNG.</p>
           </div>
-          <button class="btn btn-secondary" onclick="logoutAdmin()">Logout</button>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="btn btn-primary" onclick="window.print()">🖨 Принтирай всички QR табели (A4)</button>
+            <button class="btn btn-secondary" onclick="logoutAdmin()">Изход</button>
+          </div>
         </div>
 
-        <section class="card" style="padding:22px;margin-top:20px;">
-          <h2 style="font-size:20px;margin-bottom:12px;">Visit Requests / Заявки за посещение (\${visitReqs.length})</h2>
-          \${visitReqs.length === 0 ? '<p style="font-size:13px;color:var(--ink-muted);margin:0;">No visit requests yet.</p>' : \`
+        <section id="adm-settings-card" class="card no-print" style="padding:18px 22px;margin-top:18px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;align-items:center;">
+          <div>
+            <strong>Верификация на място (Anti-cheat GPS проверка)</strong>
+            <div style="font-size:13px;color:var(--ink-muted);margin-top:2px;">
+              Когато е включена, посетителите трябва да са физически в обсег (~600–1200 м) от обекта, за да се отчете QR сканирането.
+            </div>
+          </div>
+          <label style="display:flex;align-items:center;gap:10px;cursor:pointer;font-size:13.5px;font-weight:600;">
+            <input type="checkbox" \${state.strictGpsMode ? "checked" : ""} onchange="toggleStrictGps(this.checked)" style="width:18px;height:18px;" />
+            <span id="gps-mode-status">\${state.strictGpsMode ? "Активен (GPS радиус на място)" : "Стандартен (подписан QR код)"}</span>
+          </label>
+        </section>
+
+        <section id="adm-reqs-card" class="card no-print" style="padding:22px;margin-top:20px;">
+          <h2 style="font-size:20px;margin-bottom:12px;">Заявки за посещение (\${visitReqs.length})</h2>
+          \${visitReqs.length === 0 ? '<p style="font-size:13px;color:var(--ink-muted);margin:0;">Все още няма заявки.</p>' : \`
             <div style="display:flex;flex-direction:column;gap:8px;">
               \${visitReqs.map(vr => \`
                 <div style="padding:10px 12px;border:1px solid var(--border);border-radius:10px;font-size:13px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;">
                   <div><strong>\${esc(vr.placeName)}</strong> — \${esc(vr.visitorName)} (\${esc(vr.contact)})</div>
-                  <div style="color:var(--ink-muted);">\${esc(vr.preferredDate)} • \${esc(vr.groupSize)} pax \${vr.note ? '• ' + esc(vr.note) : ''}</div>
+                  <div style="color:var(--ink-muted);">\${esc(vr.preferredDate)} • \${esc(vr.groupSize)} души \${vr.note ? '• ' + esc(vr.note) : ''}</div>
                 </div>
               \`).join("")}
             </div>
           \`}
         </section>
 
-        <section class="card" style="padding:22px;margin-top:20px;">
-          <h2 style="font-size:20px;margin-bottom:12px;">Add New Kazanlak Landmark / Producer / Event</h2>
+        <section id="adm-add-card" class="card no-print" style="padding:22px;margin-top:20px;">
+          <h2 style="font-size:20px;margin-bottom:12px;">Добавяне на нов обект в Казанлък 365</h2>
           <form onsubmit="createPlace(event)" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;">
-            <input class="input" id="np-slug" placeholder="slug (e.g. rose-garden-shipka)" required />
-            <select class="input" id="np-kind"><option value="landmark">Landmark</option><option value="event">Event</option><option value="producer">Producer</option></select>
+            <input class="input" id="np-slug" placeholder="slug (napr. nova-chitalishte)" required />
+            <select class="input" id="np-kind"><option value="landmark">Забележителност</option><option value="event">Събитие</option><option value="producer">Партньор</option></select>
             <input class="input" id="np-nameBg" placeholder="Име (BG)" required />
             <input class="input" id="np-nameEn" placeholder="Name (EN)" required />
             <input class="input" id="np-bestBg" placeholder="Най-добро време (BG)" required />
             <input class="input" id="np-bestEn" placeholder="Best time (EN)" required />
             <input class="input" id="np-lat" type="number" step="0.0001" value="42.6210" required />
             <input class="input" id="np-lng" type="number" step="0.0001" value="25.3940" required />
-            <button class="btn btn-primary" type="submit">Add to Kazanlak 365</button>
+            <button class="btn btn-primary" type="submit">Добави обекта</button>
           </form>
           <div id="np-err" style="color:var(--rose);font-size:13px;margin-top:8px;"></div>
         </section>
 
         <section class="admin-grid" style="margin-top:20px;">
-          \${qrData.items.map(item => \`
-            <div class="card" style="padding:16px;display:flex;flex-direction:column;gap:10px;">
-              <div style="display:flex;justify-content:space-between;align-items:center;">
-                <span class="pill pill-rose">\${item.code}</span>
-                <span style="font-size:12px;color:var(--ink-muted);">\${item.scanCount} scans</span>
+          \${cachedQrItems.map((item, idx) => \`
+            <div id="plaque-\${esc(item.slug)}" class="card qr-plaque" style="padding:18px;display:flex;flex-direction:column;gap:10px;text-align:center;">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                <span class="pill pill-rose">\${esc(item.code)}</span>
+                <span class="no-print" style="font-size:12px;color:var(--ink-muted);">\${item.scanCount} сканирания</span>
               </div>
-              <strong style="font-size:15px;">\${esc(item.nameBg)}</strong>
-              <div class="qr-preview">\${esc(item.scanPath)}</div>
-              <div style="display:flex;gap:8px;">
-                <button class="btn btn-primary" style="flex:1;padding:8px 12px;font-size:13px;" onclick="navigate('\${item.scanPath}')">Demo Scan</button>
-                <button class="btn btn-secondary" style="padding:8px 12px;font-size:13px;" onclick="navigator.clipboard.writeText(location.origin + '\${item.scanPath}');this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1500);">Copy</button>
-                \${item.placeId.startsWith('p_') ? \`<button class="btn btn-secondary" style="padding:8px 10px;font-size:12px;color:var(--rose);" onclick="deletePlace('\${item.placeId}')">Delete</button>\` : ""}
+              <div class="qr-plaque-head">КАЗАНЛЪК 365 • ДИГИТАЛЕН ПАСПОРТ</div>
+              <strong style="font-size:15px;line-height:1.3;">\${esc(item.nameBg)}</strong>
+              <div class="qr-svg-box">\${makeQrSvg(location.origin + item.scanPath)}</div>
+              <div class="qr-plaque-foot">Сканирайте QR табелата на място, за да потвърдите посещението и да отключите печата.</div>
+              <div class="qr-preview no-print">\${esc(item.scanPath)}</div>
+              <div class="no-print" style="display:flex;gap:6px;flex-wrap:wrap;justify-content:center;">
+                <button class="btn btn-primary" style="padding:7px 11px;font-size:12px;" onclick="downloadPlaquePng(cachedQrItems[\${idx}].slug, cachedQrItems[\${idx}].nameBg, cachedQrItems[\${idx}].addressBg, cachedQrItems[\${idx}].code, cachedQrItems[\${idx}].scanPath)">PNG</button>
+                <button class="btn btn-secondary" style="padding:7px 11px;font-size:12px;" onclick="printSinglePlaque('\${esc(item.slug)}')">Принт</button>
+                <button class="btn btn-secondary" style="padding:7px 11px;font-size:12px;" onclick="navigate('\${item.scanPath}')">Тест</button>
+                <button class="btn btn-secondary" style="padding:7px 10px;font-size:12px;" onclick="navigator.clipboard.writeText(location.origin + '\${item.scanPath}');this.textContent='✓';setTimeout(()=>this.textContent='Копирай',1500);">Копирай</button>
+                \${item.placeId.startsWith('p_') ? \`<button class="btn btn-secondary" style="padding:7px 10px;font-size:12px;color:var(--rose);" onclick="deletePlace('\${item.placeId}')">Изтрий</button>\` : ""}
               </div>
             </div>
           \`).join("")}
@@ -2797,28 +3212,59 @@ const APP_HTML = `<!doctype html>
       render();
     }
 
-    let lastStampStatus = null;
+    async function tryGetCoords() {
+      if (!navigator.geolocation) return null;
+      return new Promise((resolve) => {
+        let done = false;
+        const timer = setTimeout(() => { if (!done) { done = true; resolve(null); } }, 3000);
+        navigator.geolocation.getCurrentPosition(
+          (pos) => { if (!done) { done = true; clearTimeout(timer); resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude }); } },
+          () => { if (!done) { done = true; clearTimeout(timer); resolve(null); } },
+          { enableHighAccuracy: false, timeout: 2800, maximumAge: 60000 }
+        );
+      });
+    }
+
+    let lastStampBanner = null;
     async function handleRoute() {
+      stopQrScanner();
       const url = new URL(location.href);
       const pathname = url.pathname;
-      const stampToken = url.searchParams.get("stamp");
-      lastStampStatus = null;
+      const checkinSlug = url.searchParams.get("checkin");
+      const checkinToken = url.searchParams.get("t");
+      const legacyStampToken = pathname.startsWith("/places/") ? url.searchParams.get("stamp") : null;
+      const targetSlug = checkinSlug || (legacyStampToken ? pathname.replace("/places/", "") : null);
+      const targetToken = checkinToken || legacyStampToken;
 
-      if (pathname.startsWith("/places/") && stampToken) {
-        const slug = pathname.replace("/places/", "");
+      if (targetSlug && targetToken) {
+        const coords = state.strictGpsMode ? await tryGetCoords() : null;
+        const payload = { slug: targetSlug, token: targetToken, adminTest: state.adminAuthenticated };
+        if (coords) { payload.lat = coords.lat; payload.lng = coords.lng; }
         const res = await fetch("/api/stamps/verify", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ slug, token: stampToken })
+          body: JSON.stringify(payload)
         });
         const data = await res.json();
+        const placeObj = state.places.find(x => x.slug === targetSlug);
+        const placeName = placeObj ? tObj(placeObj, "nameBg", "nameEn") : targetSlug;
         if (res.ok && data.valid) {
-          const saved = saveStamp({ ...data.stamp, collectedAt: new Date().toISOString() });
-          lastStampStatus = saved.already ? "already" : "unlocked";
+          if (Array.isArray(data.passport)) state.passport = data.passport;
+          lastStampBanner = {
+            status: data.already ? "already" : "unlocked",
+            placeName,
+            gpsVerified: Boolean(data.gpsVerified),
+            distanceM: data.distanceM,
+          };
           await loadState(true);
         } else {
-          lastStampStatus = "invalid";
+          lastStampBanner = {
+            status: data.reason === "too_far" ? "too_far" : data.reason === "gps_required" ? "gps_required" : "invalid",
+            placeName,
+            distanceM: data.distanceM,
+          };
         }
+        history.replaceState({}, "", "/passport");
       }
       await render();
     }
@@ -2838,7 +3284,7 @@ const APP_HTML = `<!doctype html>
         root.innerHTML = renderPassport();
       } else if (pathname.startsWith("/places/")) {
         const slug = pathname.replace("/places/", "");
-        root.innerHTML = renderPlaceDetail(slug, lastStampStatus);
+        root.innerHTML = renderPlaceDetail(slug, null);
         const placeObj = state.places.find(x => x.slug === slug);
         requestAnimationFrame(() => initDetailLeafletMap(placeObj));
       } else if (pathname.startsWith("/admin")) {
@@ -2858,7 +3304,7 @@ const server = http.createServer(async (req, res) => {
     const reqUrl = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
     const pathname = reqUrl.pathname;
 
-    if (pathname.startsWith("/images/") || pathname.startsWith("/photos/")) {
+    if (pathname.startsWith("/images/") || pathname.startsWith("/photos/") || pathname.startsWith("/vendor/")) {
       const safeRel = pathname.replace(/^\/+/, "");
       const filePath = path.resolve(PUBLIC_DIR, safeRel);
       if (!filePath.startsWith(PUBLIC_DIR + path.sep)) {
@@ -2903,30 +3349,87 @@ const server = http.createServer(async (req, res) => {
         places: store.places.map(sanitizePlace),
         routes: store.routes,
         adminAuthenticated: Boolean(parseSession(req)),
+        passport: parsePassportCookie(req),
+        strictGpsMode: Boolean(store.settings?.strictGpsMode),
       });
     }
 
+    if (pathname === "/api/passport/reset" && req.method === "POST") {
+      return sendJson(
+        res,
+        200,
+        { ok: true, passport: [] },
+        { "Set-Cookie": buildPassportSetCookie(req, [], true) }
+      );
+    }
+
     if (pathname === "/api/stamps/verify" && req.method === "POST") {
+      if (!checkRateLimit(getClientIp(req), "stamp", 30, 10 * 60 * 1000)) {
+        return sendJson(res, 429, { valid: false, reason: "rate_limited", error: "Too many verification attempts" });
+      }
       const body = await readJsonBody(req);
       const place = store.places.find((p) => p.slug === body.slug);
       if (!place || !place.stamp) {
-        return sendJson(res, 404, { valid: false, error: "Stamp not found" });
+        return sendJson(res, 404, { valid: false, reason: "not_found", error: "Stamp not found" });
       }
       if (!verifyStampToken(place.stamp.code, place.stamp.secret, body.token)) {
-        return sendJson(res, 400, { valid: false, error: "Invalid QR token" });
+        return sendJson(res, 400, { valid: false, reason: "invalid_token", error: "Invalid QR token" });
       }
-      place.stamp.scanCount += 1;
-      saveStore(store);
-      return sendJson(res, 200, {
-        valid: true,
-        stamp: {
-          code: place.stamp.code,
-          placeSlug: place.slug,
-          titleBg: place.stamp.titleBg,
-          titleEn: place.stamp.titleEn,
-          group: place.stamp.group,
+      const hasCoords = body.lat != null && body.lng != null && Number.isFinite(Number(body.lat)) && Number.isFinite(Number(body.lng));
+      const distanceM = hasCoords ? Math.round(distanceMeters(Number(body.lat), Number(body.lng), place.lat, place.lng)) : null;
+      const limitM = maxAllowedMeters(place.slug);
+      const gpsVerified = distanceM !== null && distanceM <= limitM;
+      const strictMode = Boolean(store.settings?.strictGpsMode);
+      const isAdminTest = Boolean(body.adminTest && parseSession(req));
+
+      if (strictMode && !gpsVerified && !isAdminTest) {
+        return sendJson(res, 403, {
+          valid: false,
+          reason: distanceM !== null ? "too_far" : "gps_required",
+          distanceM,
+          maxMeters: limitM,
+          error: distanceM !== null ? "Visitor is outside allowed site radius" : "On-site GPS verification required",
+        });
+      }
+
+      const current = parsePassportCookie(req);
+      const existingIdx = current.findIndex((s) => s.code === place.stamp.code);
+      let nextStamps = current.slice();
+      if (existingIdx === -1) {
+        nextStamps = [
+          {
+            code: place.stamp.code,
+            slug: place.slug,
+            at: new Date().toISOString(),
+            gps: gpsVerified,
+          },
+          ...nextStamps,
+        ].slice(0, 40);
+        place.stamp.scanCount += 1;
+        saveStore(store);
+      } else if (gpsVerified && !nextStamps[existingIdx].gps) {
+        nextStamps[existingIdx] = { ...nextStamps[existingIdx], gps: true };
+      }
+
+      return sendJson(
+        res,
+        200,
+        {
+          valid: true,
+          already: existingIdx !== -1,
+          gpsVerified,
+          distanceM,
+          passport: nextStamps,
+          stamp: {
+            code: place.stamp.code,
+            placeSlug: place.slug,
+            titleBg: place.stamp.titleBg,
+            titleEn: place.stamp.titleEn,
+            group: place.stamp.group,
+          },
         },
-      });
+        { "Set-Cookie": buildPassportSetCookie(req, nextStamps) }
+      );
     }
 
     if (pathname === "/api/visit-requests" && req.method === "POST") {
@@ -2985,6 +3488,14 @@ const server = http.createServer(async (req, res) => {
       );
     }
 
+    if (pathname === "/api/admin/settings" && req.method === "POST") {
+      if (!parseSession(req)) return sendJson(res, 401, { error: "Unauthorized" });
+      const b = await readJsonBody(req);
+      store.settings = { ...(store.settings || {}), strictGpsMode: Boolean(b.strictGpsMode) };
+      saveStore(store);
+      return sendJson(res, 200, { ok: true, settings: store.settings });
+    }
+
     if (pathname === "/api/admin/qr" && req.method === "GET") {
       if (!parseSession(req)) return sendJson(res, 401, { error: "Unauthorized" });
       const items = store.places
@@ -2995,12 +3506,15 @@ const server = http.createServer(async (req, res) => {
             placeId: p.id,
             slug: p.slug,
             nameBg: p.nameBg,
+            nameEn: p.nameEn,
+            addressBg: p.addressBg,
             code: p.stamp.code,
+            titleBg: p.stamp.titleBg,
             scanCount: p.stamp.scanCount,
-            scanPath: `/places/${encodeURIComponent(p.slug)}?stamp=${encodeURIComponent(token)}`,
+            scanPath: `/passport?checkin=${encodeURIComponent(p.slug)}&t=${encodeURIComponent(token)}`,
           };
         });
-      return sendJson(res, 200, { items });
+      return sendJson(res, 200, { items, settings: store.settings || { strictGpsMode: false } });
     }
 
     if (pathname === "/api/admin/places" && req.method === "POST") {
@@ -3078,6 +3592,8 @@ const server = http.createServer(async (req, res) => {
       places: store.places.map(sanitizePlace),
       routes: store.routes,
       adminAuthenticated: Boolean(parseSession(req)),
+      passport: parsePassportCookie(req),
+      strictGpsMode: Boolean(store.settings?.strictGpsMode),
     };
     const safeJson = JSON.stringify(initialState).replace(/</g, "\\u003c");
     const html = APP_HTML.replace("<!--INITIAL_STATE-->", `<script>window.__INITIAL_STATE__=${safeJson};</script>`);
