@@ -6,11 +6,54 @@ import crypto from "node:crypto";
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || "0.0.0.0";
 const ROOT = process.cwd();
+const PUBLIC_DIR = path.resolve(ROOT, "public");
 const DATA_FILE = path.join(ROOT, "demo-data.json");
 const SESSION_SECRET = process.env.ADMIN_SESSION_SECRET || "demo-session-secret";
 const STAMP_SECRET = process.env.STAMP_HMAC_SECRET || "dev-stamp-secret-change-in-render";
 const ADMIN_EMAIL = (process.env.ADMIN_EMAIL || "admin@kazanlak365.bg").toLowerCase();
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "Kazanlak365!";
+
+const SECURITY_HEADERS = {
+  "X-Content-Type-Options": "nosniff",
+  "X-Frame-Options": "SAMEORIGIN",
+  "Referrer-Policy": "strict-origin-when-cross-origin",
+  "Permissions-Policy": "camera=(self), geolocation=(), microphone=()",
+};
+
+const MIME_TYPES = {
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".png": "image/png",
+  ".webp": "image/webp",
+  ".svg": "image/svg+xml; charset=utf-8",
+};
+
+const RATE_BUCKETS = new Map();
+
+function getClientIp(req) {
+  const fwd = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim();
+  return fwd || req.socket.remoteAddress || "local";
+}
+
+function checkRateLimit(ip, bucket, maxCount, windowMs) {
+  const now = Date.now();
+  const key = `${bucket}:${ip}`;
+  const entry = RATE_BUCKETS.get(key);
+  if (!entry || now > entry.resetAt) {
+    RATE_BUCKETS.set(key, { count: 1, resetAt: now + windowMs });
+    return true;
+  }
+  if (entry.count >= maxCount) return false;
+  entry.count += 1;
+  return true;
+}
+
+function timingSafeStringEqual(aStr, bStr) {
+  const a = Buffer.from(String(aStr || ""), "utf8");
+  const b = Buffer.from(String(bStr || ""), "utf8");
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
 
 const BOUNDS = { south: 42.5, west: 25.12, north: 42.82, east: 25.62 };
 
@@ -95,7 +138,8 @@ const INITIAL_DATA = {
       email: "museum.iskra.kz@abv.bg",
       bookingNoteBg: "Вход с билет на място (ИМ „Искра“). Препоръчително време: 30–45 мин.",
       bookingNoteEn: "On-site museum ticket (Iskra Museum). Recommended visit: 30–45 min.",
-      imageUrl: "https://commons.wikimedia.org/wiki/Special:FilePath/Kazanlak-tomb_9.jpg?width=1400",
+      thumbUrl: "/photos/kazanlak-thracian-tomb-thumb.jpg",
+      imageUrl: "/photos/kazanlak-thracian-tomb.jpg",
       fallbackImage: "/images/cover-thracian.svg",
       stamp: { code: "KZ-TOMB", secret: "sec-tomb-1", titleBg: "Пазител на фреските", titleEn: "Guardian of Frescoes", group: "thracian", scanCount: 0 },
     },
@@ -124,7 +168,8 @@ const INITIAL_DATA = {
       email: "museum.iskra.kz@abv.bg",
       bookingNoteBg: "Част от обектите на ИМ „Искра“; билети на място или комбиниран билет.",
       bookingNoteEn: "Managed by Iskra Museum; single or combined ticket on site.",
-      imageUrl: "https://commons.wikimedia.org/wiki/Special:FilePath/The_Thracian_tomb_Goliama_Kosmatka,_Bulgaria_01.jpg?width=1400",
+      thumbUrl: "/photos/golyama-kosmatka-thumb.jpg",
+      imageUrl: "/photos/golyama-kosmatka.jpg",
       fallbackImage: "/images/cover-thracian.svg",
       stamp: { code: "KZ-SEUTHES", secret: "sec-seuthes-2", titleBg: "Царски печат на Севт III", titleEn: "Royal Seal of Seuthes III", group: "thracian", scanCount: 0 },
     },
@@ -153,7 +198,8 @@ const INITIAL_DATA = {
       email: "museum.iskra.kz@abv.bg",
       bookingNoteBg: "Начална точка на маршрут „От розата до местния производител“. Целогодишен достъп.",
       bookingNoteEn: "Starting point of 'From the Rose to the Local Producer'. Open year-round.",
-      imageUrl: "https://commons.wikimedia.org/wiki/Special:FilePath/Museum_of_the_Rose_Kazanlak.jpg?width=1400",
+      thumbUrl: "/photos/museum-of-roses-thumb.jpg",
+      imageUrl: "/photos/museum-of-roses.jpg",
       fallbackImage: "/images/cover-roses.svg",
       stamp: { code: "KZ-ROSE", secret: "sec-rose-3", titleBg: "Златна капка роза", titleEn: "Golden Rose Drop", group: "roses", scanCount: 0 },
     },
@@ -182,7 +228,8 @@ const INITIAL_DATA = {
       email: "museum.iskra.kz@abv.bg",
       bookingNoteBg: "Вход с билет на място. Ориентировъчно време за разглеждане: 45–60 мин.",
       bookingNoteEn: "On-site ticket. Recommended visit: 45–60 min.",
-      imageUrl: "https://commons.wikimedia.org/wiki/Special:FilePath/History_Museum_Kazanlak_1.jpg?width=1400",
+      thumbUrl: "/photos/historical-museum-iskra-thumb.jpg",
+      imageUrl: "/photos/historical-museum-iskra.jpg",
       fallbackImage: "/images/cover-museum.svg",
       stamp: { code: "KZ-ISKRA", secret: "sec-iskra-4", titleBg: "Тракийско съкровище", titleEn: "Thracian Treasury", group: "culture", scanCount: 0 },
     },
@@ -209,7 +256,8 @@ const INITIAL_DATA = {
       workingHoursEn: "Summer: 08:00 – 18:00 | Winter: 09:00 – 16:00",
       bookingNoteBg: "Вход свободен. Изисква се подходящо облекло за действащ храм.",
       bookingNoteEn: "Free admission. Modest attire required for an active church.",
-      imageUrl: "https://commons.wikimedia.org/wiki/Special:FilePath/Shipka_Memorial_Church_(23343081802).jpg?width=1400",
+      thumbUrl: "/photos/shipka-memorial-church-thumb.jpg",
+      imageUrl: "/photos/shipka-memorial-church.jpg",
       fallbackImage: "/images/cover-monument.svg",
       stamp: { code: "KZ-CHURCH", secret: "sec-church-5", titleBg: "Златните куполи на Шипка", titleEn: "Golden Domes of Shipka", group: "nature", scanCount: 0 },
     },
@@ -234,7 +282,8 @@ const INITIAL_DATA = {
       addressEn: "Shipka Pass, Mount St. Nikola",
       workingHoursBg: "09:00 – 17:30 (сезонно до 19:00)",
       workingHoursEn: "09:00 – 17:30 (summer until 19:00)",
-      imageUrl: "https://commons.wikimedia.org/wiki/Special:FilePath/%D0%9F%D0%B0%D0%BC%D0%B5%D1%82%D0%BD%D0%B8%D0%BA_%22%D0%A8%D0%B8%D0%BF%D0%BA%D0%B0%22.jpg?width=1400",
+      thumbUrl: "/photos/shipka-freedom-monument-thumb.jpg",
+      imageUrl: "/photos/shipka-freedom-monument.jpg",
       fallbackImage: "/images/cover-monument.svg",
       stamp: { code: "KZ-PEAK", secret: "sec-peak-6", titleBg: "Върхът на свободата", titleEn: "Summit of Freedom", group: "nature", scanCount: 0 },
     },
@@ -263,7 +312,8 @@ const INITIAL_DATA = {
       email: "museum.iskra.kz@abv.bg",
       bookingNoteBg: "Потвърден чрез ИМ „Искра“. Дегустация на сладко и ликьор от рози при предварителна заявка.",
       bookingNoteEn: "Confirmed via Iskra Museum. Rose jam & liqueur tasting by prior request.",
-      imageUrl: "https://commons.wikimedia.org/wiki/Special:FilePath/Kazan%C5%82yk_H17-29.jpg?width=1400",
+      thumbUrl: "/photos/ethnographic-complex-kulata-thumb.jpg",
+      imageUrl: "/photos/ethnographic-complex-kulata.jpg",
       fallbackImage: "/images/cover-roses.svg",
       stamp: { code: "KZ-KULATA", secret: "sec-kulata-7", titleBg: "Майсторски двор Кулата", titleEn: "Kulata Craft Courtyard", group: "culture", scanCount: 0 },
     },
@@ -288,7 +338,8 @@ const INITIAL_DATA = {
       addressEn: "6 Trapezitsa St, Kazanlak",
       workingHoursBg: "09:00 – 17:30",
       workingHoursEn: "09:00 – 17:30",
-      imageUrl: "https://commons.wikimedia.org/wiki/Special:FilePath/%D0%9A%D0%B0%D0%B7%D0%B0%D0%BD%D0%BB%D1%8A%D0%BA,_%D0%BA%D1%8A%D1%89%D0%B0-%D0%BC%D1%83%D0%B7%D0%B5%D0%B9_%D0%A7%D1%83%D0%B4%D0%BE%D0%BC%D0%B8%D1%80.jpg?width=1400",
+      thumbUrl: "/photos/chudomir-museum-thumb.jpg",
+      imageUrl: "/photos/chudomir-museum.jpg",
       fallbackImage: "/images/cover-museum.svg",
       stamp: { code: "KZ-CHUDO", secret: "sec-chudo-8", titleBg: "Усмивката на Чудомир", titleEn: "Chudomir's Sketchbook", group: "culture", scanCount: 0 },
     },
@@ -313,7 +364,8 @@ const INITIAL_DATA = {
       addressEn: "Koprinka area, Kazanlak Municipality",
       workingHoursBg: "Свободен достъп 24/7",
       workingHoursEn: "Open access 24/7",
-      imageUrl: "https://commons.wikimedia.org/wiki/Special:FilePath/Koprinka_dam.jpg?width=1400",
+      thumbUrl: "/photos/koprinka-dam-thumb.jpg",
+      imageUrl: "/photos/koprinka-dam.jpg",
       fallbackImage: "/images/cover-nature.svg",
       stamp: { code: "KZ-KOPRINKA", secret: "sec-koprinka-9", titleBg: "Потопеният Севтополис", titleEn: "Sunken Seuthopolis", group: "nature", scanCount: 0 },
     },
@@ -338,7 +390,8 @@ const INITIAL_DATA = {
       addressEn: "Gen. Radetski St, North Kazanlak",
       workingHoursBg: "Свободен достъп 24/7",
       workingHoursEn: "Open access 24/7",
-      imageUrl: "https://commons.wikimedia.org/wiki/Special:FilePath/Tulbeto.jpg?width=1400",
+      thumbUrl: "/photos/tyulbeto-park-thumb.jpg",
+      imageUrl: "/photos/tyulbeto-park.jpg",
       fallbackImage: "/images/cover-nature.svg",
       stamp: { code: "KZ-TYULBE", secret: "sec-tyulbe-10", titleBg: "Борова пътека Тюлбето", titleEn: "Tyulbeto Pine Trail", group: "nature", scanCount: 0 },
     },
@@ -365,7 +418,8 @@ const INITIAL_DATA = {
       workingHoursEn: "Open access 24/7",
       bookingNoteBg: "Пешеходен преход 2.4 км в посока (4.8 км общо, ~65 мин общо ходене). Препоръчват се удобни обувки.",
       bookingNoteEn: "2.4 km trail each way (4.8 km round trip, ~65 min total walk). Comfortable shoes advised.",
-      imageUrl: "https://commons.wikimedia.org/wiki/Special:FilePath/Buzovgrad_Megalith.jpg?width=1400",
+      thumbUrl: "/photos/buzovgrad-megalith-thumb.jpg",
+      imageUrl: "/photos/buzovgrad-megalith.jpg",
       fallbackImage: "/images/cover-nature.svg",
       stamp: { code: "KZ-MEGALITH", secret: "sec-megalith-11", titleBg: "Вратата на богинята", titleEn: "Gate of the Goddess", group: "thracian", scanCount: 0 },
     },
@@ -392,7 +446,8 @@ const INITIAL_DATA = {
       workingHoursEn: "Daily: 09:00 – 17:30",
       bookingNoteBg: "Най-старата извънстолична художествена галерия в България (основана 1901 г.). Билети на място.",
       bookingNoteEn: "Bulgaria's oldest regional art gallery (est. 1901). Tickets on site.",
-      imageUrl: "https://commons.wikimedia.org/wiki/Special:FilePath/%D0%A5%D1%83%D0%B4%D0%BE%D0%B6%D0%B5%D1%81%D1%82%D0%B2%D0%B5%D0%BD%D0%B0_%D0%B3%D0%B0%D0%BB%D0%B5%D1%80%D0%B8%D1%8F_-_%D0%9A%D0%B0%D0%B7%D0%B0%D0%BD%D0%BB%D1%8A%D0%BA_Art_gallery-Kazanlak_Front_gallery_Statuja_Hr.Pesev.JPG?width=1400",
+      thumbUrl: "/photos/kazanlak-art-gallery-thumb.jpg",
+      imageUrl: "/photos/kazanlak-art-gallery.jpg",
       fallbackImage: "/images/cover-museum.svg",
       stamp: { code: "KZ-GALLERY", secret: "sec-gallery-12", titleBg: "Палитра на Долината", titleEn: "Valley Palette", group: "culture", scanCount: 0 },
     },
@@ -420,7 +475,8 @@ const INITIAL_DATA = {
       contactUrl: "https://kazanlak.urboapp.com/",
       bookingNoteBg: "Стопанисван от Община Казанлък. Онлайн билети и график чрез официалната платформа URBO.",
       bookingNoteEn: "Managed by Kazanlak Municipality. Online tickets & schedule via official URBO platform.",
-      imageUrl: "https://commons.wikimedia.org/wiki/Special:FilePath/SeuthIIIHeroon_SM.jpg?width=1400",
+      thumbUrl: "/photos/valley-thracian-kings-complex-thumb.jpg",
+      imageUrl: "/photos/valley-thracian-kings-complex.jpg",
       fallbackImage: "/images/cover-thracian.svg",
       stamp: { code: "KZ-COMPLEX", secret: "sec-complex-13", titleBg: "Царска долина", titleEn: "Royal Valley Complex", group: "thracian", scanCount: 0 },
     },
@@ -448,7 +504,8 @@ const INITIAL_DATA = {
       addressEn: "Seuthopolis Square & rose fields",
       workingHoursBg: "Празнична уикенд програма",
       workingHoursEn: "Full weekend program",
-      imageUrl: "https://commons.wikimedia.org/wiki/Special:FilePath/Bulgarian_Beauty.jpg?width=1400",
+      thumbUrl: "/photos/rose-festival-kazanlak-thumb.jpg",
+      imageUrl: "/photos/rose-festival-kazanlak.jpg",
       fallbackImage: "/images/cover-event.svg",
       stamp: { code: "KZ-FEST-ROSE", secret: "sec-frose-11", titleBg: "Царица Роза", titleEn: "Queen of Roses", group: "events", scanCount: 0 },
     },
@@ -473,7 +530,8 @@ const INITIAL_DATA = {
       addressEn: "Seuthopolis Square & Tyulbeto Park",
       workingHoursBg: "Вечерни събития по програма",
       workingHoursEn: "Scheduled evening events",
-      imageUrl: "https://commons.wikimedia.org/wiki/Special:FilePath/Golden_mask_Shipka_Bulgaria.jpg?width=1400",
+      thumbUrl: "/photos/thracian-kings-festival-thumb.jpg",
+      imageUrl: "/photos/thracian-kings-festival.jpg",
       fallbackImage: "/images/cover-event.svg",
       stamp: { code: "KZ-FEST-THRACE", secret: "sec-fthrace-12", titleBg: "Наследник на царете", titleEn: "Heir of the Kings", group: "events", scanCount: 0 },
     },
@@ -498,7 +556,8 @@ const INITIAL_DATA = {
       addressEn: "Chudomir Museum & Arsenal Culture House",
       workingHoursBg: "Дневна и вечерна програма",
       workingHoursEn: "Day & evening program",
-      imageUrl: "https://commons.wikimedia.org/wiki/Special:FilePath/Lyubomir_Kabakchiev_Theatre_Kazanlak.jpg?width=1400",
+      thumbUrl: "/photos/chudomir-days-thumb.jpg",
+      imageUrl: "/photos/chudomir-days.jpg",
       fallbackImage: "/images/cover-event.svg",
       stamp: { code: "KZ-FEST-CHUDO", secret: "sec-fchudo-13", titleBg: "Майстор на смеха", titleEn: "Master of Wit", group: "events", scanCount: 0 },
     },
@@ -529,7 +588,8 @@ const INITIAL_DATA = {
       email: "info@lemabg.com",
       bookingNoteBg: "Досегашният вход е ~5 € (цената за следващия сезон подлежи на уточнение). Включва беседа и цветна схема на процеса; препоръчителна предварителна заявка за групи.",
       bookingNoteEn: "Entry so far has been ~5 EUR (next season price TBD). Includes guided explanation and process chart; prior inquiry advised for groups.",
-      imageUrl: "https://commons.wikimedia.org/wiki/Special:FilePath/19th_c._Distillation_of_Rose_Oil.jpg?width=1400",
+      thumbUrl: "/photos/rose-distillery-lema-thumb.jpg",
+      imageUrl: "/photos/rose-distillery-lema.jpg",
       fallbackImage: "/images/cover-producer.svg",
       stamp: { code: "KZ-LEMA", secret: "sec-lema-14", titleBg: "Медният казан на Лема", titleEn: "Lema Copper Still", group: "producers", scanCount: 0 },
     },
@@ -560,7 +620,8 @@ const INITIAL_DATA = {
       email: "chitalishteprosvetaovoshtnik@abv.bg",
       bookingNoteBg: "Билетите за организирания общински розобер се издават чрез Община Казанлък. Изпратете заявка или се обадете на читалището за график.",
       bookingNoteEn: "Tickets for the municipal rose-picking event are issued via Kazanlak Municipality. Send an inquiry or call the chitalishte for dates.",
-      imageUrl: "https://commons.wikimedia.org/wiki/Special:FilePath/Roses_pickers_in_roses_vally,_kazanlak,_bulgaria.jpg?width=1400",
+      thumbUrl: "/photos/chitalishte-ovoshtnik-thumb.jpg",
+      imageUrl: "/photos/chitalishte-ovoshtnik.jpg",
       fallbackImage: "/images/cover-producer.svg",
       stamp: { code: "KZ-OVOSHTNIK", secret: "sec-ovoshtnik-15", titleBg: "Розобер в Овощник", titleEn: "Ovoshtnik Rose Harvest", group: "producers", scanCount: 0 },
     },
@@ -591,7 +652,8 @@ const INITIAL_DATA = {
       email: "sdr_jeni_kan4evo@abv.bg",
       bookingNoteBg: "Входът и записването за ритуалите са директно към НЧ „Хаджи Димитър-1927“ (контакт: Иванка Димитрова).",
       bookingNoteEn: "Admission and bookings are handled directly by the chitalishte (contact: Ivanka Dimitrova).",
-      imageUrl: "https://commons.wikimedia.org/wiki/Special:FilePath/Bulgarians_dancing_Horo_in_folk_costumes.jpg?width=1400",
+      thumbUrl: "/photos/chitalishte-kanchevo-thumb.jpg",
+      imageUrl: "/photos/chitalishte-kanchevo.jpg",
       fallbackImage: "/images/cover-producer.svg",
       stamp: { code: "KZ-KANCHEVO", secret: "sec-kanchevo-16", titleBg: "Традиции от Кънчево", titleEn: "Kanchevo Traditions", group: "producers", scanCount: 0 },
     },
@@ -621,7 +683,8 @@ const INITIAL_DATA = {
       email: "svetlina1861@abv.bg",
       bookingNoteBg: "Целогодишен достъп; през зимните месеци е необходимо предварително обаждане по телефон.",
       bookingNoteEn: "Open year-round; during winter months please call ahead.",
-      imageUrl: "https://commons.wikimedia.org/wiki/Special:FilePath/Ethnographic_museum,_Shipka,_%D0%95%D1%82%D0%BD%D0%BE%D0%B3%D1%80%D0%B0%D1%84%D1%81%D0%BA%D0%B8_%D0%BC%D1%83%D0%B7%D0%B5%D0%B9,_%D0%A8%D0%B8%D0%BF%D0%BA%D0%B0.jpg?width=1400",
+      thumbUrl: "/photos/chitalishte-shipka-thumb.jpg",
+      imageUrl: "/photos/chitalishte-shipka.jpg",
       fallbackImage: "/images/cover-producer.svg",
       stamp: { code: "KZ-SHIPKA-CH", secret: "sec-shipkach-17", titleBg: "Чирпанлиева къща – Шипка", titleEn: "Chirpanlieva House Shipka", group: "producers", scanCount: 0 },
     },
@@ -681,9 +744,20 @@ function loadStore() {
       const initialBySlug = new Map(INITIAL_DATA.places.map((p) => [p.slug, p]));
       parsed.places = (parsed.places || []).map((p) => {
         const ref = initialBySlug.get(p.slug);
-        if (ref && (!p.imageUrl || p.imageUrl.startsWith("/images/cover-"))) {
+        if (
+          ref &&
+          (!p.imageUrl ||
+            p.imageUrl.startsWith("/images/cover-") ||
+            p.imageUrl.startsWith("https://commons.wikimedia.org/") ||
+            !p.thumbUrl)
+        ) {
           changed = true;
-          return { ...p, imageUrl: ref.imageUrl, fallbackImage: ref.fallbackImage };
+          return {
+            ...p,
+            thumbUrl: ref.thumbUrl || p.thumbUrl,
+            imageUrl: ref.imageUrl,
+            fallbackImage: ref.fallbackImage,
+          };
         }
         return p;
       });
@@ -709,6 +783,8 @@ function saveStore(store) {
     // ignore read-only container filesystem writes
   }
 }
+
+let STORE = loadStore();
 
 function sanitizePlace(p) {
   return {
@@ -745,6 +821,8 @@ function readJsonBody(req) {
 function sendJson(res, status, data, extraHeaders = {}) {
   res.writeHead(status, {
     "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store",
+    ...SECURITY_HEADERS,
     ...extraHeaders,
   });
   res.end(JSON.stringify(data));
@@ -756,8 +834,11 @@ const APP_HTML = `<!doctype html>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Казанлък 365 | Туристически пътеводител</title>
+  <link rel="preconnect" href="https://unpkg.com" crossorigin />
+  <link rel="preconnect" href="https://a.tile.openstreetmap.org" crossorigin />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <!--INITIAL_STATE-->
   <style>
     :root {
       --bg-limestone: #FAF7F2;
@@ -1262,9 +1343,14 @@ const APP_HTML = `<!doctype html>
     }
     window.addEventListener("popstate", () => handleRoute());
 
-    async function loadState() {
-      const res = await fetch("/api/demo/state");
-      const data = await res.json();
+    async function loadState(forceFetch) {
+      let data = !forceFetch && window.__INITIAL_STATE__ ? window.__INITIAL_STATE__ : null;
+      if (!data) {
+        const res = await fetch("/api/demo/state");
+        data = await res.json();
+      } else {
+        window.__INITIAL_STATE__ = null;
+      }
       state.places = data.places;
       state.routes = data.routes;
       state.adminAuthenticated = data.adminAuthenticated;
@@ -1300,11 +1386,8 @@ const APP_HTML = `<!doctype html>
       }).join("");
     }
 
-    function renderDiscover() {
-      const t = TEXT[state.lang];
-      const passport = getPassport();
-      const collectedSet = new Set(passport.map(s => s.code));
-      const filtered = state.places.filter(p => {
+    function getFilteredPlaces() {
+      return state.places.filter(p => {
         if (state.kind !== "all" && p.kind !== state.kind) return false;
         if (state.season !== "all" && !p.bestSeasons.includes(state.season) && !p.bestSeasons.includes("year_round")) return false;
         if (state.q) {
@@ -1313,6 +1396,46 @@ const APP_HTML = `<!doctype html>
         }
         return true;
       });
+    }
+
+    function renderDiscoverCardsHtml() {
+      const t = TEXT[state.lang];
+      const collectedSet = new Set(getPassport().map(s => s.code));
+      const filtered = getFilteredPlaces();
+      return filtered.map((p, idx) => {
+        const got = p.stamp && collectedSet.has(p.stamp.code);
+        const badgeClass = p.kind === "event" ? "pill-gold" : p.kind === "producer" ? "pill-royal" : "pill-rose";
+        const fb = p.fallbackImage || "/images/cover-museum.svg";
+        const thumb = p.thumbUrl || p.imageUrl;
+        const loadAttrs = idx < 6 ? 'loading="eager" fetchpriority="high"' : 'loading="lazy"';
+        return \`
+          <article class="card place-card" onclick="navigate('/places/\${p.slug}')">
+            <div class="cover-wrap">
+              <img src="\${thumb}" alt="\${esc(tObj(p,'nameBg','nameEn'))}" \${loadAttrs} decoding="async" onerror="this.onerror=null;this.src='\${fb}';" />
+              <span class="pill \${badgeClass}" style="position:absolute;top:12px;left:12px;">\${t[p.kind]}</span>
+              \${got ? \`<span class="pill pill-pine" style="position:absolute;top:12px;right:12px;">✓</span>\` : ""}
+            </div>
+            <div class="card-body">
+              \${p.demoPhoto ? \`<div style="font-size:11px;font-weight:600;color:var(--ink-muted);">\${t.demoPhotoCaption}</div>\` : ""}
+              \${p.eventDateRangeBg ? \`<div style="font-size:12px;font-weight:700;color:var(--gold);">\${esc(tObj(p,'eventDateRangeBg','eventDateRangeEn'))}</div>\` : ""}
+              <h2 style="font-size:20px;">\${esc(tObj(p,'nameBg','nameEn'))}</h2>
+              <p style="font-size:14px;color:var(--ink-muted);margin:0;">\${esc(tObj(p,'shortDescBg','shortDescEn'))}</p>
+              \${!p.eventDateRangeBg ? \`<div class="best-time">\${esc(tObj(p,'bestTimeBg','bestTimeEn'))}</div>\` : \`<div class="best-time">\${esc(tObj(p,'addressBg','addressEn'))}</div>\`}
+            </div>
+          </article>
+        \`;
+      }).join("");
+    }
+
+    function updateDiscoverGrid() {
+      const grid = document.getElementById("discover-grid");
+      if (grid) grid.innerHTML = renderDiscoverCardsHtml();
+      else render();
+    }
+
+    function renderDiscover() {
+      const t = TEXT[state.lang];
+      const collectedSet = new Set(getPassport().map(s => s.code));
 
       return \`
         <section class="card hero">
@@ -1337,7 +1460,7 @@ const APP_HTML = `<!doctype html>
               <button class="chip \${state.kind === k ? "active" : ""}" onclick="state.kind='\${k}';render();">\${t[k]}</button>
             \`).join("")}
           </div>
-          <input class="input" style="min-width:220px;flex:1 1 260px;max-width:100%;" type="search" value="\${esc(state.q)}" placeholder="\${t.search}" oninput="state.q=this.value;render();" />
+          <input class="input" style="min-width:220px;flex:1 1 260px;max-width:100%;" type="search" value="\${esc(state.q)}" placeholder="\${t.search}" oninput="state.q=this.value;updateDiscoverGrid();" />
         </div>
 
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;">
@@ -1346,28 +1469,8 @@ const APP_HTML = `<!doctype html>
           \`).join("")}
         </div>
 
-        <section class="grid">
-          \${filtered.map(p => {
-            const got = p.stamp && collectedSet.has(p.stamp.code);
-            const badgeClass = p.kind === "event" ? "pill-gold" : p.kind === "producer" ? "pill-royal" : "pill-rose";
-            const fb = p.fallbackImage || "/images/cover-museum.svg";
-            return \`
-              <article class="card place-card" onclick="navigate('/places/\${p.slug}')">
-                <div class="cover-wrap">
-                  <img src="\${p.imageUrl}" alt="\${esc(tObj(p,'nameBg','nameEn'))}" loading="lazy" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src='\${fb}';" />
-                  <span class="pill \${badgeClass}" style="position:absolute;top:12px;left:12px;">\${t[p.kind]}</span>
-                  \${got ? \`<span class="pill pill-pine" style="position:absolute;top:12px;right:12px;">✓</span>\` : ""}
-                </div>
-                <div class="card-body">
-                  \${p.demoPhoto ? \`<div style="font-size:11px;font-weight:600;color:var(--ink-muted);">\${t.demoPhotoCaption}</div>\` : ""}
-                  \${p.eventDateRangeBg ? \`<div style="font-size:12px;font-weight:700;color:var(--gold);">\${esc(tObj(p,'eventDateRangeBg','eventDateRangeEn'))}</div>\` : ""}
-                  <h2 style="font-size:20px;">\${esc(tObj(p,'nameBg','nameEn'))}</h2>
-                  <p style="font-size:14px;color:var(--ink-muted);margin:0;">\${esc(tObj(p,'shortDescBg','shortDescEn'))}</p>
-                  \${!p.eventDateRangeBg ? \`<div class="best-time">\${esc(tObj(p,'bestTimeBg','bestTimeEn'))}</div>\` : \`<div class="best-time">\${esc(tObj(p,'addressBg','addressEn'))}</div>\`}
-                </div>
-              </article>
-            \`;
-          }).join("")}
+        <section id="discover-grid" class="grid">
+          \${renderDiscoverCardsHtml()}
         </section>
       \`;
     }
@@ -1632,7 +1735,7 @@ const APP_HTML = `<!doctype html>
       const fb = selected.fallbackImage || "/images/cover-museum.svg";
       return \`
         <div class="cover-wrap" style="border-radius:12px;">
-          <img src="\${selected.imageUrl}" alt="\${esc(tObj(selected,'nameBg','nameEn'))}" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src='\${fb}';" />
+          <img src="\${selected.thumbUrl || selected.imageUrl}" alt="\${esc(tObj(selected,'nameBg','nameEn'))}" decoding="async" onerror="this.onerror=null;this.src='\${fb}';" />
         </div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
           <span class="pill \${selected.kind === 'event' ? 'pill-gold' : selected.kind === 'producer' ? 'pill-royal' : 'pill-rose'}">\${t[selected.kind]}</span>
@@ -2050,8 +2153,8 @@ const APP_HTML = `<!doctype html>
         \${banner}
         <article class="card">
           <div class="detail-hero-stage">
-            <img class="detail-hero-backdrop" src="\${p.imageUrl}" alt="" aria-hidden="true" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src='\${fb}';" />
-            <img class="detail-hero-photo" src="\${p.imageUrl}" alt="\${esc(tObj(p,'nameBg','nameEn'))}" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src='\${fb}';" />
+            <img class="detail-hero-backdrop" src="\${p.imageUrl}" alt="" aria-hidden="true" decoding="async" onerror="this.onerror=null;this.src='\${fb}';" />
+            <img class="detail-hero-photo" src="\${p.imageUrl}" alt="\${esc(tObj(p,'nameBg','nameEn'))}" decoding="async" fetchpriority="high" onerror="this.onerror=null;this.src='\${fb}';" />
             \${p.demoPhoto ? \`<span style="position:absolute;bottom:14px;left:16px;z-index:2;background:rgba(34,30,28,0.82);color:#FAF7F2;padding:5px 12px;border-radius:999px;font-size:12px;font-weight:600;">\${t.demoPhotoCaption}</span>\` : ""}
           </div>
           <div style="padding:28px;display:flex;flex-direction:column;gap:18px;">
@@ -2327,7 +2430,7 @@ const APP_HTML = `<!doctype html>
     async function deletePlace(id) {
       const res = await fetch("/api/admin/places/" + encodeURIComponent(id), { method: "DELETE" });
       if (res.ok) {
-        await loadState();
+        await loadState(true);
         render();
       }
     }
@@ -2343,13 +2446,13 @@ const APP_HTML = `<!doctype html>
         document.getElementById("adm-err").textContent = "Invalid login";
         return;
       }
-      await loadState();
+      await loadState(true);
       render();
     }
 
     async function logoutAdmin() {
       await fetch("/api/admin/logout", { method: "POST" });
-      await loadState();
+      await loadState(true);
       render();
     }
 
@@ -2374,7 +2477,7 @@ const APP_HTML = `<!doctype html>
         document.getElementById("np-err").textContent = data.error || "Error";
         return;
       }
-      await loadState();
+      await loadState(true);
       render();
     }
 
@@ -2396,7 +2499,7 @@ const APP_HTML = `<!doctype html>
         if (res.ok && data.valid) {
           const saved = saveStamp({ ...data.stamp, collectedAt: new Date().toISOString() });
           lastStampStatus = saved.already ? "already" : "unlocked";
-          await loadState();
+          await loadState(true);
         } else {
           lastStampStatus = "invalid";
         }
@@ -2439,19 +2542,31 @@ const server = http.createServer(async (req, res) => {
     const reqUrl = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
     const pathname = reqUrl.pathname;
 
-    if (pathname.startsWith("/images/")) {
-      const filePath = path.join(ROOT, "public", pathname);
+    if (pathname.startsWith("/images/") || pathname.startsWith("/photos/")) {
+      const safeRel = pathname.replace(/^\/+/, "");
+      const filePath = path.resolve(PUBLIC_DIR, safeRel);
+      if (!filePath.startsWith(PUBLIC_DIR + path.sep)) {
+        res.writeHead(403, SECURITY_HEADERS);
+        res.end("Forbidden");
+        return;
+      }
       if (fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
-        res.writeHead(200, { "Content-Type": "image/svg+xml; charset=utf-8" });
+        const ext = path.extname(filePath).toLowerCase();
+        const mime = MIME_TYPES[ext] || "application/octet-stream";
+        res.writeHead(200, {
+          "Content-Type": mime,
+          "Cache-Control": "public, max-age=604800, immutable",
+          ...SECURITY_HEADERS,
+        });
         fs.createReadStream(filePath).pipe(res);
         return;
       }
-      res.writeHead(404);
+      res.writeHead(404, SECURITY_HEADERS);
       res.end("Not found");
       return;
     }
 
-    const store = loadStore();
+    const store = STORE;
 
     if (pathname === "/api/health" && req.method === "GET") {
       return sendJson(res, 200, {
@@ -2499,6 +2614,9 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (pathname === "/api/visit-requests" && req.method === "POST") {
+      if (!checkRateLimit(getClientIp(req), "vr", 15, 10 * 60 * 1000)) {
+        return sendJson(res, 429, { error: "Too many requests. Please try again later." });
+      }
       const b = await readJsonBody(req);
       const place = store.places.find((p) => p.slug === b.placeSlug);
       if (!place) return sendJson(res, 404, { error: "Place not found" });
@@ -2516,7 +2634,7 @@ const server = http.createServer(async (req, res) => {
         note: String(b.note || "").slice(0, 400),
         createdAt: new Date().toISOString(),
       };
-      store.visitRequests = [entry, ...(store.visitRequests || [])];
+      store.visitRequests = [entry, ...(store.visitRequests || [])].slice(0, 500);
       saveStore(store);
       return sendJson(res, 201, { ok: true, request: entry });
     }
@@ -2527,12 +2645,16 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (pathname === "/api/admin/login" && req.method === "POST") {
+      if (!checkRateLimit(getClientIp(req), "login", 10, 15 * 60 * 1000)) {
+        return sendJson(res, 429, { error: "Too many login attempts. Please try again later." });
+      }
       const body = await readJsonBody(req);
       if (
         String(body.email || "").toLowerCase() === ADMIN_EMAIL &&
-        body.password === ADMIN_PASSWORD
+        timingSafeStringEqual(body.password, ADMIN_PASSWORD)
       ) {
-        const cookie = `k365_demo_admin=${signSession(ADMIN_EMAIL)}; HttpOnly; Path=/; SameSite=Lax`;
+        const isHttps = String(req.headers["x-forwarded-proto"] || "").includes("https");
+        const cookie = `k365_demo_admin=${signSession(ADMIN_EMAIL)}; HttpOnly; Path=/; SameSite=Lax${isHttps ? "; Secure" : ""}`;
         return sendJson(res, 200, { ok: true }, { "Set-Cookie": cookie });
       }
       return sendJson(res, 401, { error: "Invalid credentials" });
@@ -2636,8 +2758,19 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true });
     }
 
-    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-    res.end(APP_HTML);
+    const initialState = {
+      places: store.places.map(sanitizePlace),
+      routes: store.routes,
+      adminAuthenticated: Boolean(parseSession(req)),
+    };
+    const safeJson = JSON.stringify(initialState).replace(/</g, "\\u003c");
+    const html = APP_HTML.replace("<!--INITIAL_STATE-->", `<script>window.__INITIAL_STATE__=${safeJson};</script>`);
+    res.writeHead(200, {
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "no-store",
+      ...SECURITY_HEADERS,
+    });
+    res.end(html);
   } catch (err) {
     console.error(err);
     sendJson(res, 500, { error: "Internal server error" });
