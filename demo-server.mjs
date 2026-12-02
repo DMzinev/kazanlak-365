@@ -1,0 +1,2649 @@
+import http from "node:http";
+import fs from "node:fs";
+import path from "node:path";
+import crypto from "node:crypto";
+
+const PORT = Number(process.env.PORT || 3000);
+const HOST = process.env.HOST || "0.0.0.0";
+const ROOT = process.cwd();
+const DATA_FILE = path.join(ROOT, "demo-data.json");
+const SESSION_SECRET = process.env.ADMIN_SESSION_SECRET || "demo-session-secret";
+const STAMP_SECRET = process.env.STAMP_HMAC_SECRET || "dev-stamp-secret-change-in-render";
+const ADMIN_EMAIL = (process.env.ADMIN_EMAIL || "admin@kazanlak365.bg").toLowerCase();
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "Kazanlak365!";
+
+const BOUNDS = { south: 42.5, west: 25.12, north: 42.82, east: 25.62 };
+
+function isInsideKazanlak(lat, lng) {
+  return (
+    Number.isFinite(lat) &&
+    Number.isFinite(lng) &&
+    lat >= BOUNDS.south &&
+    lat <= BOUNDS.north &&
+    lng >= BOUNDS.west &&
+    lng <= BOUNDS.east
+  );
+}
+
+function createStampToken(code, secret) {
+  return crypto
+    .createHmac("sha256", `${STAMP_SECRET}:${secret}`)
+    .update(code)
+    .digest("base64url")
+    .slice(0, 22);
+}
+
+function verifyStampToken(code, secret, provided) {
+  if (!provided || provided.length < 10) return false;
+  const expected = createStampToken(code, secret);
+  const a = Buffer.from(expected, "utf8");
+  const b = Buffer.from(String(provided).trim(), "utf8");
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+function signSession(email) {
+  const payload = Buffer.from(
+    JSON.stringify({ email, exp: Date.now() + 7 * 86400 * 1000 }),
+    "utf8"
+  ).toString("base64url");
+  const sig = crypto.createHmac("sha256", SESSION_SECRET).update(payload).digest("base64url");
+  return `${payload}.${sig}`;
+}
+
+function parseSession(req) {
+  const cookieHeader = req.headers.cookie || "";
+  const match = cookieHeader.match(/k365_demo_admin=([^;]+)/);
+  if (!match) return null;
+  const [payload, sig] = match[1].split(".");
+  if (!payload || !sig) return null;
+  const expected = crypto.createHmac("sha256", SESSION_SECRET).update(payload).digest("base64url");
+  const a = Buffer.from(sig, "utf8");
+  const b = Buffer.from(expected, "utf8");
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
+    return parsed.exp > Date.now() ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+const INITIAL_DATA = {
+  places: [
+    {
+      id: "p1",
+      slug: "kazanlak-thracian-tomb",
+      kind: "landmark",
+      nameBg: "Казанлъшка тракийска гробница (ЮНЕСКО)",
+      nameEn: "Thracian Tomb of Kazanlak (UNESCO)",
+      shortDescBg: "Шедьовър на тракийската архитектура и стенопис от IV в. пр.н.е., защитен от ЮНЕСКО.",
+      shortDescEn: "UNESCO-listed Thracian brick beehive tomb from the 4th century BC with world-famous murals.",
+      fullDescBg: "Открита през 1944 г. под могила в парк „Тюлбето“, Казанлъшката гробница е сред най-значимите паметници на елинистичното изкуство. Посетителите разглеждат точна гробница-копие до оригинала.",
+      fullDescEn: "Discovered in 1944 beneath a mound in Tyulbeto Park, the Kazanlak Tomb showcases extraordinary Hellenistic murals depicting a Thracian ruler's funeral feast.",
+      bestTimeBg: "Целогодишно; делнични сутрини (09:00–11:00) за по-спокойно посещение.",
+      bestTimeEn: "Year-round; weekday mornings (09:00–11:00) for quieter visits.",
+      bestSeasons: ["year_round", "spring", "autumn"],
+      eventDateRangeBg: null,
+      eventDateRangeEn: null,
+      lat: 42.6258,
+      lng: 25.3989,
+      addressBg: "Парк „Тюлбето“, 6100 Казанлък",
+      addressEn: "Tyulbeto Park, 6100 Kazanlak",
+      workingHoursBg: "Зима: 09:00 – 17:00 | Лято: 09:00 – 17:30",
+      workingHoursEn: "Winter: 09:00 – 17:00 | Summer: 09:00 – 17:30",
+      phone: "0431 63762 / 0431 62755",
+      email: "museum.iskra.kz@abv.bg",
+      bookingNoteBg: "Вход с билет на място (ИМ „Искра“). Препоръчително време: 30–45 мин.",
+      bookingNoteEn: "On-site museum ticket (Iskra Museum). Recommended visit: 30–45 min.",
+      imageUrl: "https://commons.wikimedia.org/wiki/Special:FilePath/Kazanlak-tomb_9.jpg?width=1400",
+      fallbackImage: "/images/cover-thracian.svg",
+      stamp: { code: "KZ-TOMB", secret: "sec-tomb-1", titleBg: "Пазител на фреските", titleEn: "Guardian of Frescoes", group: "thracian", scanCount: 0 },
+    },
+    {
+      id: "p2",
+      slug: "golyama-kosmatka",
+      kind: "landmark",
+      nameBg: "Гробница „Голяма Косматка“ (Севт III)",
+      nameEn: "Golyama Kosmatka Tomb (Seuthes III)",
+      shortDescBg: "Монументален храм-гробница на тракийския владетел Севт III в Долината на тракийските царе.",
+      shortDescEn: "Monumental royal tomb of Thracian King Seuthes III in the Valley of the Thracian Kings.",
+      fullDescBg: "Построена през V–III в. пр.н.е., гробницата впечатлява с 13-метровия си дромос, монолитната гранитна камера и мястото, където е открита бронзовата глава на Севт III.",
+      fullDescEn: "Built between the 5th and 3rd centuries BC, featuring a 13-meter ceremonial corridor and a carved monolithic granite chamber.",
+      bestTimeBg: "Април – октомври, сутрешни часове при ясно време.",
+      bestTimeEn: "April – October, morning hours in clear weather.",
+      bestSeasons: ["spring", "summer", "autumn"],
+      eventDateRangeBg: null,
+      eventDateRangeEn: null,
+      lat: 42.7003,
+      lng: 25.3283,
+      addressBg: "На 1 км южно от гр. Шипка, община Казанлък",
+      addressEn: "1 km south of Shipka town, Kazanlak Municipality",
+      workingHoursBg: "Всеки ден: 09:00 – 17:00",
+      workingHoursEn: "Daily: 09:00 – 17:00",
+      phone: "0431 63762 / 0431 62755",
+      email: "museum.iskra.kz@abv.bg",
+      bookingNoteBg: "Част от обектите на ИМ „Искра“; билети на място или комбиниран билет.",
+      bookingNoteEn: "Managed by Iskra Museum; single or combined ticket on site.",
+      imageUrl: "https://commons.wikimedia.org/wiki/Special:FilePath/The_Thracian_tomb_Goliama_Kosmatka,_Bulgaria_01.jpg?width=1400",
+      fallbackImage: "/images/cover-thracian.svg",
+      stamp: { code: "KZ-SEUTHES", secret: "sec-seuthes-2", titleBg: "Царски печат на Севт III", titleEn: "Royal Seal of Seuthes III", group: "thracian", scanCount: 0 },
+    },
+    {
+      id: "p3",
+      slug: "museum-of-roses",
+      kind: "landmark",
+      nameBg: "Музей на розата",
+      nameEn: "Museum of Roses",
+      shortDescBg: "Единственият по рода си музей, посветен на 350-годишната история на маслодайната роза.",
+      shortDescEn: "Dedicated museum celebrating 350 years of Rosa Damascena cultivation and distillation.",
+      fullDescBg: "Разположен в парк „Розариум“, музеят представя автентични гюлапани, старинни съдове конкуми за розово масло и сетивни зали.",
+      fullDescEn: "Set inside Rosarium Park, the museum displays historic copper stills, traditional vessels for rose otto, and aromatic sensory rooms.",
+      bestTimeBg: "Май – юни (сезон на розобера и демонстрации на розоварене).",
+      bestTimeEn: "May – June (rose harvest season and live distillation demos).",
+      bestSeasons: ["spring", "summer"],
+      eventDateRangeBg: null,
+      eventDateRangeEn: null,
+      lat: 42.6267,
+      lng: 25.3919,
+      addressBg: "ул. „Войнишка“ 1, парк „Розариум“, Казанлък",
+      addressEn: "1 Voynishka St, Rosarium Park, Kazanlak",
+      workingHoursBg: "Всеки ден: 09:00 – 17:30 (целогодишно)",
+      workingHoursEn: "Daily: 09:00 – 17:30 (year-round)",
+      phone: "0431 64057",
+      email: "museum.iskra.kz@abv.bg",
+      bookingNoteBg: "Начална точка на маршрут „От розата до местния производител“. Целогодишен достъп.",
+      bookingNoteEn: "Starting point of 'From the Rose to the Local Producer'. Open year-round.",
+      imageUrl: "https://commons.wikimedia.org/wiki/Special:FilePath/Museum_of_the_Rose_Kazanlak.jpg?width=1400",
+      fallbackImage: "/images/cover-roses.svg",
+      stamp: { code: "KZ-ROSE", secret: "sec-rose-3", titleBg: "Златна капка роза", titleEn: "Golden Rose Drop", group: "roses", scanCount: 0 },
+    },
+    {
+      id: "p4",
+      slug: "historical-museum-iskra",
+      kind: "landmark",
+      nameBg: "Исторически музей „Искра“",
+      nameEn: "Historical Museum Iskra",
+      shortDescBg: "Един от най-старите музеи в България с богата зала „Тракийско злато“.",
+      shortDescEn: "One of Bulgaria's oldest regional museums housing the Thracian Gold Vault.",
+      fullDescBg: "Основан през 1901 г., музеят съхранява над 70 000 експоната — включително оригиналната бронзова глава на Севт III и златния му венец.",
+      fullDescEn: "Founded in 1901, the museum preserves over 70,000 artifacts, highlighted by the original bronze head of Seuthes III and royal golden wreaths.",
+      bestTimeBg: "Целогодишно; чудесен избор в горещи летни следобеди или зимни дни.",
+      bestTimeEn: "Year-round; ideal indoor stop in summer heat or winter.",
+      bestSeasons: ["year_round", "winter", "summer"],
+      eventDateRangeBg: null,
+      eventDateRangeEn: null,
+      lat: 42.6197,
+      lng: 25.3924,
+      addressBg: "ул. „П. Р. Славейков“ 8, Казанлък",
+      addressEn: "8 P. R. Slaveykov St, Kazanlak",
+      workingHoursBg: "Всеки ден: 09:00 – 17:30",
+      workingHoursEn: "Daily: 09:00 – 17:30",
+      phone: "0431 63762 / 0431 62755",
+      email: "museum.iskra.kz@abv.bg",
+      bookingNoteBg: "Вход с билет на място. Ориентировъчно време за разглеждане: 45–60 мин.",
+      bookingNoteEn: "On-site ticket. Recommended visit: 45–60 min.",
+      imageUrl: "https://commons.wikimedia.org/wiki/Special:FilePath/History_Museum_Kazanlak_1.jpg?width=1400",
+      fallbackImage: "/images/cover-museum.svg",
+      stamp: { code: "KZ-ISKRA", secret: "sec-iskra-4", titleBg: "Тракийско съкровище", titleEn: "Thracian Treasury", group: "culture", scanCount: 0 },
+    },
+    {
+      id: "p5",
+      slug: "shipka-memorial-church",
+      kind: "landmark",
+      nameBg: "Храм-паметник „Рождество Христово“ (Шипка)",
+      nameEn: "Shipka Memorial Church",
+      shortDescBg: "Емблематичен златокуполен храм в подножието на Балкана.",
+      shortDescEn: "Iconic golden-domed church at the foot of the Balkan Mountains.",
+      fullDescBg: "Завършен през 1902 г. над град Шипка, храмът впечатлява с пет позлатени купола, 12-тонна камбана и мемориална крипта.",
+      fullDescEn: "Completed in 1902 above Shipka town, featuring five gilded domes, intricate mosaics, and a peaceful memorial crypt.",
+      bestTimeBg: "Май – октомври за ясна планинска панорама и сутрешна светлина.",
+      bestTimeEn: "May – October for crisp mountain views and morning light.",
+      bestSeasons: ["spring", "summer", "autumn"],
+      eventDateRangeBg: null,
+      eventDateRangeEn: null,
+      lat: 42.7161,
+      lng: 25.3289,
+      addressBg: "гр. Шипка, община Казанлък",
+      addressEn: "Shipka town, Kazanlak Municipality",
+      workingHoursBg: "Лято: 08:00 – 18:00 | Зима: 09:00 – 16:00",
+      workingHoursEn: "Summer: 08:00 – 18:00 | Winter: 09:00 – 16:00",
+      bookingNoteBg: "Вход свободен. Изисква се подходящо облекло за действащ храм.",
+      bookingNoteEn: "Free admission. Modest attire required for an active church.",
+      imageUrl: "https://commons.wikimedia.org/wiki/Special:FilePath/Shipka_Memorial_Church_(23343081802).jpg?width=1400",
+      fallbackImage: "/images/cover-monument.svg",
+      stamp: { code: "KZ-CHURCH", secret: "sec-church-5", titleBg: "Златните куполи на Шипка", titleEn: "Golden Domes of Shipka", group: "nature", scanCount: 0 },
+    },
+    {
+      id: "p6",
+      slug: "shipka-freedom-monument",
+      kind: "landmark",
+      nameBg: "Паметник на свободата (вр. Шипка)",
+      nameEn: "Shipka Freedom Monument",
+      shortDescBg: "Каменната кула на връх Св. Никола (1326 м) с 360-градусова гледка към Долината.",
+      shortDescEn: "Historic 31.5m stone tower atop Mt. St. Nikola overlooking the Rose Valley.",
+      fullDescBg: "Издигнат през 1934 г. на мястото на Шипченската епопея, с музейна експозиция и панорамна площадка.",
+      fullDescEn: "Inaugurated in 1934 at the site of the 1877 battles, offering museum exhibits and an open-air observation deck.",
+      bestTimeBg: "Май – октомври (без зимни мъгли); 3 март за честванията.",
+      bestTimeEn: "May – October for clear visibility; March 3 for commemorations.",
+      bestSeasons: ["spring", "summer", "autumn"],
+      eventDateRangeBg: null,
+      eventDateRangeEn: null,
+      lat: 42.7486,
+      lng: 25.3219,
+      addressBg: "Проход Шипка, вр. Свети Никола",
+      addressEn: "Shipka Pass, Mount St. Nikola",
+      workingHoursBg: "09:00 – 17:30 (сезонно до 19:00)",
+      workingHoursEn: "09:00 – 17:30 (summer until 19:00)",
+      imageUrl: "https://commons.wikimedia.org/wiki/Special:FilePath/%D0%9F%D0%B0%D0%BC%D0%B5%D1%82%D0%BD%D0%B8%D0%BA_%22%D0%A8%D0%B8%D0%BF%D0%BA%D0%B0%22.jpg?width=1400",
+      fallbackImage: "/images/cover-monument.svg",
+      stamp: { code: "KZ-PEAK", secret: "sec-peak-6", titleBg: "Върхът на свободата", titleEn: "Summit of Freedom", group: "nature", scanCount: 0 },
+    },
+    {
+      id: "p7",
+      slug: "ethnographic-complex-kulata",
+      kind: "landmark",
+      nameBg: "Етнографски комплекс „Кулата“",
+      nameEn: "Ethnographic Complex Kulata",
+      shortDescBg: "Възрожденски къщи от XVIII–XIX в. с розоварене и дегустация на сладко и ликьор от рози при заявка.",
+      shortDescEn: "Restored 18th–19th century Revival houses showcasing rose distillation and rose jam & liqueur tastings on request.",
+      fullDescBg: "Живописен квартал в стария Казанлък (част от обектите на ИМ „Искра“) с действащ гюлапан, розоварене през май–юни, занаятчийски дворове и дегустация на сладко и ликьор от рози при предварителна заявка.",
+      fullDescEn: "Set in old Kazanlak (part of Iskra Museum), letting visitors explore Revival homes, rose distillation in May–June, and tastings of rose jam and rose liqueur upon prior request.",
+      bestTimeBg: "Май – септември (розоварене през май–юни; целогодишно при заявка).",
+      bestTimeEn: "May – September (rose distillation in May–June; year-round on request).",
+      bestSeasons: ["spring", "summer", "autumn", "year_round"],
+      eventDateRangeBg: null,
+      eventDateRangeEn: null,
+      lat: 42.6238,
+      lng: 25.3965,
+      addressBg: "ул. „Никола Петков“ 18, кв. „Кулата“ (до парк „Тюлбето“), Казанлък",
+      addressEn: "18 Nikola Petkov St, Kulata Quarter (near Tyulbeto Park), Kazanlak",
+      workingHoursBg: "Вторник – Неделя: 09:00 – 17:30",
+      workingHoursEn: "Tue – Sun: 09:00 – 17:30",
+      phone: "0431 65733 / 0431 64247",
+      email: "museum.iskra.kz@abv.bg",
+      bookingNoteBg: "Потвърден чрез ИМ „Искра“. Дегустация на сладко и ликьор от рози при предварителна заявка.",
+      bookingNoteEn: "Confirmed via Iskra Museum. Rose jam & liqueur tasting by prior request.",
+      imageUrl: "https://commons.wikimedia.org/wiki/Special:FilePath/Kazan%C5%82yk_H17-29.jpg?width=1400",
+      fallbackImage: "/images/cover-roses.svg",
+      stamp: { code: "KZ-KULATA", secret: "sec-kulata-7", titleBg: "Майсторски двор Кулата", titleEn: "Kulata Craft Courtyard", group: "culture", scanCount: 0 },
+    },
+    {
+      id: "p8",
+      slug: "chudomir-museum",
+      kind: "landmark",
+      nameBg: "Литературно-художествен музей „Чудомир“",
+      nameEn: "Chudomir Literary & Art Museum",
+      shortDescBg: "Къщата на обичания писател, хуморист и художник Димитър Чорбаджийски – Чудомир.",
+      shortDescEn: "Historic home and gallery of beloved Bulgarian satirist and painter Chudomir.",
+      fullDescBg: "Автентичната къща и залата пазят над 15 000 ръкописа, акварелни портрети и вещи на Чудомир.",
+      fullDescEn: "Preserved Revival house and gallery holding 15,000 manuscripts, watercolor portraits, and personal belongings.",
+      bestTimeBg: "Целогодишно; в края на март по време на Чудомировите празници.",
+      bestTimeEn: "Year-round; late March during Chudomir Cultural Days.",
+      bestSeasons: ["year_round", "spring"],
+      eventDateRangeBg: null,
+      eventDateRangeEn: null,
+      lat: 42.6211,
+      lng: 25.3951,
+      addressBg: "ул. „Трапезица“ 6, Казанлък",
+      addressEn: "6 Trapezitsa St, Kazanlak",
+      workingHoursBg: "09:00 – 17:30",
+      workingHoursEn: "09:00 – 17:30",
+      imageUrl: "https://commons.wikimedia.org/wiki/Special:FilePath/%D0%9A%D0%B0%D0%B7%D0%B0%D0%BD%D0%BB%D1%8A%D0%BA,_%D0%BA%D1%8A%D1%89%D0%B0-%D0%BC%D1%83%D0%B7%D0%B5%D0%B9_%D0%A7%D1%83%D0%B4%D0%BE%D0%BC%D0%B8%D1%80.jpg?width=1400",
+      fallbackImage: "/images/cover-museum.svg",
+      stamp: { code: "KZ-CHUDO", secret: "sec-chudo-8", titleBg: "Усмивката на Чудомир", titleEn: "Chudomir's Sketchbook", group: "culture", scanCount: 0 },
+    },
+    {
+      id: "p9",
+      slug: "koprinka-dam",
+      kind: "landmark",
+      nameBg: "Язовир „Копринка“ (Древният Севтополис)",
+      nameEn: "Koprinka Dam (Ancient Seuthopolis)",
+      shortDescBg: "Спокойни водни брегове, под които лежи потопената тракийска столица Севтополис.",
+      shortDescEn: "Scenic reservoir waters concealing the sunken Thracian capital of Seuthopolis.",
+      fullDescBg: "На 7 км западно от Казанлък — място за разходки край водата, риболов и панорама към Стара планина.",
+      fullDescEn: "Seven kilometers west of town, blending lakeside trails with the story of submerged Hellenistic Seuthopolis.",
+      bestTimeBg: "Май – септември, особено по залез слънце.",
+      bestTimeEn: "May – September, especially during golden hour and sunset.",
+      bestSeasons: ["spring", "summer", "autumn"],
+      eventDateRangeBg: null,
+      eventDateRangeEn: null,
+      lat: 42.6105,
+      lng: 25.312,
+      addressBg: "с. Копринка, община Казанлък",
+      addressEn: "Koprinka area, Kazanlak Municipality",
+      workingHoursBg: "Свободен достъп 24/7",
+      workingHoursEn: "Open access 24/7",
+      imageUrl: "https://commons.wikimedia.org/wiki/Special:FilePath/Koprinka_dam.jpg?width=1400",
+      fallbackImage: "/images/cover-nature.svg",
+      stamp: { code: "KZ-KOPRINKA", secret: "sec-koprinka-9", titleBg: "Потопеният Севтополис", titleEn: "Sunken Seuthopolis", group: "nature", scanCount: 0 },
+    },
+    {
+      id: "p10",
+      slug: "tyulbeto-park",
+      kind: "landmark",
+      nameBg: "Парк „Тюлбето“",
+      nameEn: "Tyulbeto Park",
+      shortDescBg: "Боров парк на хълма над Казанлък с алеи, панорама и Тракийската гробница.",
+      shortDescEn: "Hillside pine park overlooking Kazanlak with scenic trails and the UNESCO tomb.",
+      fullDescBg: "Прохладна борова гора и панорамни площадки, свързващи центъра с Тракийската гробница.",
+      fullDescEn: "Shaded pine paths and quiet viewpoints connecting central Kazanlak to the UNESCO Thracian Tomb.",
+      bestTimeBg: "Април – октомври за следобедни разходки; прохладно убежище през лятото.",
+      bestTimeEn: "April – October for afternoon walks; cool pine shade in summer.",
+      bestSeasons: ["spring", "summer", "autumn"],
+      eventDateRangeBg: null,
+      eventDateRangeEn: null,
+      lat: 42.6266,
+      lng: 25.4008,
+      addressBg: "ул. „Ген. Радецки“, северен Казанлък",
+      addressEn: "Gen. Radetski St, North Kazanlak",
+      workingHoursBg: "Свободен достъп 24/7",
+      workingHoursEn: "Open access 24/7",
+      imageUrl: "https://commons.wikimedia.org/wiki/Special:FilePath/Tulbeto.jpg?width=1400",
+      fallbackImage: "/images/cover-nature.svg",
+      stamp: { code: "KZ-TYULBE", secret: "sec-tyulbe-10", titleBg: "Борова пътека Тюлбето", titleEn: "Tyulbeto Pine Trail", group: "nature", scanCount: 0 },
+    },
+    {
+      id: "p11",
+      slug: "buzovgrad-megalith",
+      kind: "landmark",
+      nameBg: "Мегалитът край Бузовград („Вратата на богинята“)",
+      nameEn: "Buzovgrad Megalith (Gate of the Goddess)",
+      shortDescBg: "Древно тракийско скално светилище от II хил. пр.н.е. с панорамна гледка към Розовата долина.",
+      shortDescEn: "Ancient Thracian rock sanctuary from the 2nd millennium BC overlooking the Rose Valley.",
+      fullDescBg: "Разположен високо в Средна гора над с. Бузовград, мегалитът е ориентиран към слънчевите изгреви и залези и предлага незабравима гледка към Долината на розите. До обекта се стига по маркирана екопътека (2.4 км в посока).",
+      fullDescEn: "Set high in Sredna Gora above Buzovgrad village, this ancient rock portal aligns with solar solstices and commands sweeping views over the Rose Valley via a 2.4 km marked eco-trail each way.",
+      bestTimeBg: "Април – октомври при сухо време и ясна видимост (особено по залез).",
+      bestTimeEn: "April – October in dry weather and clear visibility (especially at sunset).",
+      bestSeasons: ["spring", "summer", "autumn", "year_round"],
+      eventDateRangeBg: null,
+      eventDateRangeEn: null,
+      lat: 42.5675,
+      lng: 25.3775,
+      addressBg: "с. Бузовград, община Казанлък (2.4 км пешеходна екопътека от селото)",
+      addressEn: "Buzovgrad village, Kazanlak Municipality (2.4 km eco-trail from village)",
+      workingHoursBg: "Свободен достъп 24/7",
+      workingHoursEn: "Open access 24/7",
+      bookingNoteBg: "Пешеходен преход 2.4 км в посока (4.8 км общо, ~65 мин общо ходене). Препоръчват се удобни обувки.",
+      bookingNoteEn: "2.4 km trail each way (4.8 km round trip, ~65 min total walk). Comfortable shoes advised.",
+      imageUrl: "https://commons.wikimedia.org/wiki/Special:FilePath/Buzovgrad_Megalith.jpg?width=1400",
+      fallbackImage: "/images/cover-nature.svg",
+      stamp: { code: "KZ-MEGALITH", secret: "sec-megalith-11", titleBg: "Вратата на богинята", titleEn: "Gate of the Goddess", group: "thracian", scanCount: 0 },
+    },
+    {
+      id: "p12",
+      slug: "kazanlak-art-gallery",
+      kind: "landmark",
+      nameBg: "Художествена галерия – Казанлък",
+      nameEn: "Kazanlak Art Gallery",
+      shortDescBg: "Най-старата извънстолична художествена галерия в България с богата сбирка от български майстори.",
+      shortDescEn: "Bulgaria's oldest regional art gallery, housing masterpieces of classic Bulgarian painting.",
+      fullDescBg: "Основана през 1901 г., Художествената галерия в Казанлък съхранява хиляди живописни, графични и скулптурни творби на Дечко Узунов, Ненко Балкански, Иван Милев, Чудомир и др.",
+      fullDescEn: "Founded in 1901, the gallery preserves thousands of paintings, graphics, and sculptures by Dechko Uzunov, Nenko Balkanski, Ivan Milev, Chudomir, and other icons.",
+      bestTimeBg: "Целогодишно; отлична културна спирка в центъра на Казанлък.",
+      bestTimeEn: "Year-round; a calm indoor cultural stop in central Kazanlak.",
+      bestSeasons: ["year_round", "winter", "autumn"],
+      eventDateRangeBg: null,
+      eventDateRangeEn: null,
+      lat: 42.6203,
+      lng: 25.3947,
+      addressBg: "ул. „Св. св. Кирил и Методий“ 9, Казанлък",
+      addressEn: "9 St. St. Cyril and Methodius St, Kazanlak",
+      workingHoursBg: "Всеки ден: 09:00 – 17:30",
+      workingHoursEn: "Daily: 09:00 – 17:30",
+      bookingNoteBg: "Най-старата извънстолична художествена галерия в България (основана 1901 г.). Билети на място.",
+      bookingNoteEn: "Bulgaria's oldest regional art gallery (est. 1901). Tickets on site.",
+      imageUrl: "https://commons.wikimedia.org/wiki/Special:FilePath/%D0%A5%D1%83%D0%B4%D0%BE%D0%B6%D0%B5%D1%81%D1%82%D0%B2%D0%B5%D0%BD%D0%B0_%D0%B3%D0%B0%D0%BB%D0%B5%D1%80%D0%B8%D1%8F_-_%D0%9A%D0%B0%D0%B7%D0%B0%D0%BD%D0%BB%D1%8A%D0%BA_Art_gallery-Kazanlak_Front_gallery_Statuja_Hr.Pesev.JPG?width=1400",
+      fallbackImage: "/images/cover-museum.svg",
+      stamp: { code: "KZ-GALLERY", secret: "sec-gallery-12", titleBg: "Палитра на Долината", titleEn: "Valley Palette", group: "culture", scanCount: 0 },
+    },
+    {
+      id: "p13",
+      slug: "valley-thracian-kings-complex",
+      kind: "landmark",
+      nameBg: "Археокомплекс „Долината на тракийските царе“",
+      nameEn: "Valley of the Thracian Kings Archeocomplex",
+      shortDescBg: "Модерен посетителски комплекс в гр. Шипка с восъчни фигури, тронната зала и макет на Севтополис.",
+      shortDescEn: "Modern visitor complex in Shipka with wax figures, the throne hall of Seuthopolis, and an ancient city model.",
+      fullDescBg: "Стопанисван от Община Казанлък, археокомплексът представя бита и архитектурата на одриските владетели чрез восъчни фигури, възстановка на тронната зала на Севтополис и макет на древния град в близост до тракийските гробници.",
+      fullDescEn: "Managed by Kazanlak Municipality, the complex recreates Odrysian royal heritage through life-size wax figures, the throne hall of Seuthopolis, and a detailed scale model of the ancient city.",
+      bestTimeBg: "Целогодишно; удобно се съчетава с гробница „Голяма Косматка“ и гр. Шипка.",
+      bestTimeEn: "Year-round; easy to pair with Golyama Kosmatka Tomb and Shipka town.",
+      bestSeasons: ["spring", "summer", "autumn", "year_round"],
+      eventDateRangeBg: null,
+      eventDateRangeEn: null,
+      lat: 42.7106,
+      lng: 25.3328,
+      addressBg: "гр. Шипка, ул. „Стефан Орешков“ 2Е, община Казанлък",
+      addressEn: "2E Stefan Oreshkov St, Shipka, Kazanlak Municipality",
+      workingHoursBg: "Според сезонния график на Община Казанлък",
+      workingHoursEn: "Per Kazanlak Municipality seasonal schedule",
+      contactUrl: "https://kazanlak.urboapp.com/",
+      bookingNoteBg: "Стопанисван от Община Казанлък. Онлайн билети и график чрез официалната платформа URBO.",
+      bookingNoteEn: "Managed by Kazanlak Municipality. Online tickets & schedule via official URBO platform.",
+      imageUrl: "https://commons.wikimedia.org/wiki/Special:FilePath/SeuthIIIHeroon_SM.jpg?width=1400",
+      fallbackImage: "/images/cover-thracian.svg",
+      stamp: { code: "KZ-COMPLEX", secret: "sec-complex-13", titleBg: "Царска долина", titleEn: "Royal Valley Complex", group: "thracian", scanCount: 0 },
+    },
+    {
+      id: "e1",
+      slug: "rose-festival-kazanlak",
+      kind: "event",
+      nameBg: "Празник на розата – Казанлък",
+      nameEn: "Kazanlak Rose Festival",
+      shortDescBg: "Най-емблематичният празник на региона с ритуали по розобер, дефиле и Царица Роза.",
+      shortDescEn: "Flagship festival featuring rose-picking rituals, grand parade, and Queen Rose.",
+      fullDescBg: "Отбелязван от 1903 г., празникът превръща Казанлък и розовите градини в сцена на фолклор, уханни базари и дефилета.",
+      fullDescEn: "Celebrated since 1903, filling Kazanlak's streets and nearby rose fields with morning harvest rituals and artisan markets.",
+      bestTimeBg: "Последната седмица на май и първия уикенд на юни (розобер от 07:30).",
+      bestTimeEn: "Late May – first weekend of June (morning rose-picking around 07:30).",
+      bestSeasons: ["spring", "summer"],
+      eventDateRangeBg: "Края на май – началото на юни",
+      eventDateRangeEn: "Late May – Early June",
+      roseFieldRules: true,
+      bookingNoteBg: "Билетите за общинските ритуали по розобер се обявяват от Община Казанлък.",
+      bookingNoteEn: "Tickets for municipal rose-picking rituals are announced via Kazanlak Municipality.",
+      lat: 42.6194,
+      lng: 25.393,
+      addressBg: "Площад „Севтополис“ и розовите масиви",
+      addressEn: "Seuthopolis Square & rose fields",
+      workingHoursBg: "Празнична уикенд програма",
+      workingHoursEn: "Full weekend program",
+      imageUrl: "https://commons.wikimedia.org/wiki/Special:FilePath/Bulgarian_Beauty.jpg?width=1400",
+      fallbackImage: "/images/cover-event.svg",
+      stamp: { code: "KZ-FEST-ROSE", secret: "sec-frose-11", titleBg: "Царица Роза", titleEn: "Queen of Roses", group: "events", scanCount: 0 },
+    },
+    {
+      id: "e2",
+      slug: "thracian-kings-festival",
+      kind: "event",
+      nameBg: "Празници в Долината на тракийските царе",
+      nameEn: "Valley of the Thracian Kings Festival",
+      shortDescBg: "Къснолятна програма с концерти на открито, исторически възстановки и изложби.",
+      shortDescEn: "Late-summer festival uniting open-air concerts, Thracian reenactments, and art.",
+      fullDescBg: "Ежегодният фестивал отдава почит на тракийското наследство със спектакли край язовир „Копринка“ и музейни вечери.",
+      fullDescEn: "Honors Kazanlak's royal Thracian heritage with open-air performances near Koprinka Dam and museum showcases.",
+      bestTimeBg: "Края на август – началото на септември (вечерни сцени след 19:00).",
+      bestTimeEn: "Late August – early September (evening open-air shows after 19:00).",
+      bestSeasons: ["summer", "autumn"],
+      eventDateRangeBg: "Края на август – началото на септември",
+      eventDateRangeEn: "Late August – Early September",
+      lat: 42.6186,
+      lng: 25.3905,
+      addressBg: "Площад „Севтополис“ и Парк „Тюлбето“",
+      addressEn: "Seuthopolis Square & Tyulbeto Park",
+      workingHoursBg: "Вечерни събития по програма",
+      workingHoursEn: "Scheduled evening events",
+      imageUrl: "https://commons.wikimedia.org/wiki/Special:FilePath/Golden_mask_Shipka_Bulgaria.jpg?width=1400",
+      fallbackImage: "/images/cover-event.svg",
+      stamp: { code: "KZ-FEST-THRACE", secret: "sec-fthrace-12", titleBg: "Наследник на царете", titleEn: "Heir of the Kings", group: "events", scanCount: 0 },
+    },
+    {
+      id: "e3",
+      slug: "chudomir-days",
+      kind: "event",
+      nameBg: "Чудомирови празници",
+      nameEn: "Chudomir Cultural Days",
+      shortDescBg: "Национален фестивал на хумора, сатирата, театъра и изобразителното изкуство.",
+      shortDescEn: "Annual spring festival of humor, satire, theater, and visual arts in Kazanlak.",
+      fullDescBg: "Провеждани всяка пролет от 25 март до 1 април с театрални постановки, карикатури и литературни награди.",
+      fullDescEn: "Held every spring from March 25 to April 1 with stage comedies, cartoon exhibitions, and literary awards.",
+      bestTimeBg: "25 март – 1 април (пролетното откриване на културния сезон).",
+      bestTimeEn: "March 25 – April 1 (spring cultural opening week).",
+      bestSeasons: ["spring"],
+      eventDateRangeBg: "25 март – 1 април",
+      eventDateRangeEn: "March 25 – April 1",
+      lat: 42.6208,
+      lng: 25.3945,
+      addressBg: "Музей „Чудомир“ и ДК „Арсенал“",
+      addressEn: "Chudomir Museum & Arsenal Culture House",
+      workingHoursBg: "Дневна и вечерна програма",
+      workingHoursEn: "Day & evening program",
+      imageUrl: "https://commons.wikimedia.org/wiki/Special:FilePath/Lyubomir_Kabakchiev_Theatre_Kazanlak.jpg?width=1400",
+      fallbackImage: "/images/cover-event.svg",
+      stamp: { code: "KZ-FEST-CHUDO", secret: "sec-fchudo-13", titleBg: "Майстор на смеха", titleEn: "Master of Wit", group: "events", scanCount: 0 },
+    },
+    {
+      id: "pr1",
+      slug: "rose-distillery-lema",
+      kind: "producer",
+      nameBg: "Розоварна „Лема“",
+      nameEn: "Lema Rose Distillery",
+      shortDescBg: "Целогодишна розоварна в Казанлък с ~1 ха розови насаждения, модерна дестилерия, 100-годишен меден казан и магазин.",
+      shortDescEn: "Year-round Kazanlak distillery featuring ~1 ha rose fields, modern equipment, a 100-year-old copper still, and shop.",
+      fullDescBg: "Разположена на Южния околовръстен път в Казанлък, Розоварна „Лема“ посреща посетители целогодишно. Предлага разходка край собствените розови насаждения (~1 хектар), съпоставка между съвременна дестилация и 100-годишен меден казан, образователна схема за розовото масло и магазин за продукти.",
+      fullDescEn: "Located on Kazanlak's South Ring Road, Lema Distillery welcomes guests year-round with walks by its ~1 ha rose fields, a contrast of modern distillation and a 100-year-old copper still, colorful process infographics, and an on-site boutique.",
+      bestTimeBg: "Май – юни за активна дестилация; целогодишно 08:00 – 18:00 за обиколки и магазин.",
+      bestTimeEn: "May – June for active distillation; open year-round 08:00 – 18:00 for tours and shop.",
+      bestSeasons: ["year_round", "spring", "summer", "autumn", "winter"],
+      eventDateRangeBg: null,
+      eventDateRangeEn: null,
+      demoPhoto: true,
+      roseFieldRules: true,
+      lat: 42.6058,
+      lng: 25.3945,
+      addressBg: "Южен околовръстен път, Казанлък",
+      addressEn: "South Ring Road, Kazanlak",
+      workingHoursBg: "Целогодишно: 08:00 – 18:00",
+      workingHoursEn: "Year-round: 08:00 – 18:00",
+      phone: "0898 627140 / 0431 99160",
+      email: "info@lemabg.com",
+      bookingNoteBg: "Досегашният вход е ~5 € (цената за следващия сезон подлежи на уточнение). Включва беседа и цветна схема на процеса; препоръчителна предварителна заявка за групи.",
+      bookingNoteEn: "Entry so far has been ~5 EUR (next season price TBD). Includes guided explanation and process chart; prior inquiry advised for groups.",
+      imageUrl: "https://commons.wikimedia.org/wiki/Special:FilePath/19th_c._Distillation_of_Rose_Oil.jpg?width=1400",
+      fallbackImage: "/images/cover-producer.svg",
+      stamp: { code: "KZ-LEMA", secret: "sec-lema-14", titleBg: "Медният казан на Лема", titleEn: "Lema Copper Still", group: "producers", scanCount: 0 },
+    },
+    {
+      id: "pr2",
+      slug: "chitalishte-ovoshtnik",
+      kind: "producer",
+      nameBg: "НЧ „Просвета-1908“ – с. Овощник",
+      nameEn: "Prosveta-1908 Community Center – Ovoshtnik",
+      shortDescBg: "Автентичен ритуал по розобер в Овощник с кошници, венци от рози, гюлапана, баници, хоро и двуезичен превод (BG/EN).",
+      shortDescEn: "Authentic Ovoshtnik rose-picking ritual with baskets, rose garlands, rose-water still, banitsa, horo dance, and EN translation.",
+      fullDescBg: "Народно читалище „Просвета-1908“ организира традиционен майско-юнски розобер с кошници, конкурс за „най-работна мома“, плетене на гердани от рози, варене на розова вода в гюлапана, домашни баници и българско хоро, с осигурен превод на български и английски език. Празникът на селото е на 15 август.",
+      fullDescEn: "Prosveta-1908 hosts traditional May–June rose picking with wicker baskets, 'most diligent maiden' contest, rose garland weaving, traditional rose-water distillation, homemade banitsa, and horo dancing with BG/EN translation. Village holiday: August 15.",
+      bestTimeBg: "Май – юни (ритуален розобер) и 15 август (празник на селото); с предварителна заявка.",
+      bestTimeEn: "May – June (ritual rose harvest) and August 15 (village festival); by prior request.",
+      bestSeasons: ["spring", "summer"],
+      eventDateRangeBg: "Май – юни | 15 август",
+      eventDateRangeEn: "May – June | August 15",
+      demoPhoto: true,
+      roseFieldRules: true,
+      lat: 42.5924,
+      lng: 25.4426,
+      addressBg: "с. Овощник, община Казанлък",
+      addressEn: "Ovoshtnik village, Kazanlak Municipality",
+      workingHoursBg: "Розобер: май – юни | Празник на селото: 15 август | По заявка",
+      workingHoursEn: "Rose harvest: May – June | Village holiday: Aug 15 | By request",
+      phone: "0884 543039",
+      email: "chitalishteprosvetaovoshtnik@abv.bg",
+      bookingNoteBg: "Билетите за организирания общински розобер се издават чрез Община Казанлък. Изпратете заявка или се обадете на читалището за график.",
+      bookingNoteEn: "Tickets for the municipal rose-picking event are issued via Kazanlak Municipality. Send an inquiry or call the chitalishte for dates.",
+      imageUrl: "https://commons.wikimedia.org/wiki/Special:FilePath/Roses_pickers_in_roses_vally,_kazanlak,_bulgaria.jpg?width=1400",
+      fallbackImage: "/images/cover-producer.svg",
+      stamp: { code: "KZ-OVOSHTNIK", secret: "sec-ovoshtnik-15", titleBg: "Розобер в Овощник", titleEn: "Ovoshtnik Rose Harvest", group: "producers", scanCount: 0 },
+    },
+    {
+      id: "pr3",
+      slug: "chitalishte-kanchevo",
+      kind: "producer",
+      nameBg: "НЧ „Хаджи Димитър-1927“ – с. Кънчево",
+      nameEn: "Hadzhi Dimitar-1927 Community Center – Kanchevo",
+      shortDescBg: "Ритуали по розобер („царица Кънчево“), питка с шарена сол, сладко и ликьор от рози + зимна декемврийска програма.",
+      shortDescEn: "Rose-picking rituals ('Queen Kanchevo'), warm bread & salt, rose jam/liqueur tastings, plus a Dec 5–12 cultural week.",
+      fullDescBg: "С домакин Иванка Димитрова читалището в с. Кънчево посреща гости с питка и шарена сол, майско-юнски розобер с награждаване за „най-пъргава розоберачка“ и „царица Кънчево“, сладко и ликьор от рози, варене на розова вода и хоро. Извън сезона предлага богата декемврийска програма (5–12 декември) и празник на селото на 12 декември.",
+      fullDescEn: "Guided by Ivanka Dimitrova, Kanchevo welcomes guests with traditional bread and salt, May–June rose picking ('most agile picker' & 'Queen Kanchevo'), rose jam and liqueur tastings, rose-water distillation, and horo dancing, plus a week-long December program (Dec 5–12).",
+      bestTimeBg: "Май – юни (розобер) и 5 – 12 декември (празнична зимна седмица).",
+      bestTimeEn: "May – June (rose harvest) and December 5 – 12 (festive winter cultural week).",
+      bestSeasons: ["spring", "summer", "winter", "year_round"],
+      eventDateRangeBg: "Май – юни | 5 – 12 декември",
+      eventDateRangeEn: "May – June | Dec 5 – 12",
+      demoPhoto: true,
+      roseFieldRules: true,
+      lat: 42.5644,
+      lng: 25.4482,
+      addressBg: "с. Кънчево, община Казанлък",
+      addressEn: "Kanchevo village, Kazanlak Municipality",
+      workingHoursBg: "Розобер: май – юни | Зимна програма: 5 – 12 декември | По заявка",
+      workingHoursEn: "Rose harvest: May – June | Winter program: Dec 5 – 12 | By request",
+      phone: "0884 543043",
+      email: "sdr_jeni_kan4evo@abv.bg",
+      bookingNoteBg: "Входът и записването за ритуалите са директно към НЧ „Хаджи Димитър-1927“ (контакт: Иванка Димитрова).",
+      bookingNoteEn: "Admission and bookings are handled directly by the chitalishte (contact: Ivanka Dimitrova).",
+      imageUrl: "https://commons.wikimedia.org/wiki/Special:FilePath/Bulgarians_dancing_Horo_in_folk_costumes.jpg?width=1400",
+      fallbackImage: "/images/cover-producer.svg",
+      stamp: { code: "KZ-KANCHEVO", secret: "sec-kanchevo-16", titleBg: "Традиции от Кънчево", titleEn: "Kanchevo Traditions", group: "producers", scanCount: 0 },
+    },
+    {
+      id: "pr4",
+      slug: "chitalishte-shipka",
+      kind: "producer",
+      nameBg: "НЧ „Светлина-1861“ и Етнографски музей „Чирпанлиева къща“ – гр. Шипка",
+      nameEn: "Svetlina-1861 & Chirpanlieva House Museum – Shipka",
+      shortDescBg: "Активен културен център и автентична възрожденска къща-музей в сърцето на град Шипка.",
+      shortDescEn: "Active cultural center and authentic Bulgarian Revival ethnographic house-museum in Shipka town.",
+      fullDescBg: "Препоръчана алтернатива за град Шипка — НЧ „Светлина-1861“ стопанисва Етнографски музей „Чирпанлиева къща“ и посреща туристи целогодишно с възрожденски експозиции, местни занаяти и културни инициативи.",
+      fullDescEn: "Recommended local partner in Shipka town — Svetlina-1861 curates the Chirpanlieva House Ethnographic Museum and welcomes visitors year-round with Revival heritage displays and local craft initiatives.",
+      bestTimeBg: "Целогодишно; през зимата с предварително обаждане по телефон.",
+      bestTimeEn: "Year-round; in winter please call ahead before visiting.",
+      bestSeasons: ["year_round", "spring", "summer", "autumn", "winter"],
+      eventDateRangeBg: null,
+      eventDateRangeEn: null,
+      demoPhoto: true,
+      lat: 42.7117,
+      lng: 25.3316,
+      addressBg: "ул. „Боян Чомаков“ 4, гр. Шипка, община Казанлък",
+      addressEn: "4 Boyan Chomakov St, Shipka, Kazanlak Municipality",
+      workingHoursBg: "Целогодишно (през зимата с предварително обаждане)",
+      workingHoursEn: "Year-round (in winter by prior phone call)",
+      phone: "0884 543040 / 0897 208038",
+      email: "svetlina1861@abv.bg",
+      bookingNoteBg: "Целогодишен достъп; през зимните месеци е необходимо предварително обаждане по телефон.",
+      bookingNoteEn: "Open year-round; during winter months please call ahead.",
+      imageUrl: "https://commons.wikimedia.org/wiki/Special:FilePath/Ethnographic_museum,_Shipka,_%D0%95%D1%82%D0%BD%D0%BE%D0%B3%D1%80%D0%B0%D1%84%D1%81%D0%BA%D0%B8_%D0%BC%D1%83%D0%B7%D0%B5%D0%B9,_%D0%A8%D0%B8%D0%BF%D0%BA%D0%B0.jpg?width=1400",
+      fallbackImage: "/images/cover-producer.svg",
+      stamp: { code: "KZ-SHIPKA-CH", secret: "sec-shipkach-17", titleBg: "Чирпанлиева къща – Шипка", titleEn: "Chirpanlieva House Shipka", group: "producers", scanCount: 0 },
+    },
+  ],
+  routes: [
+    {
+      id: "r1",
+      slug: "po-sledite-na-istoriyata",
+      nameBg: "По следите на историята",
+      nameEn: "In the Footsteps of History",
+      descBg: "Кръгов еднодневен маршрут с 5 спирки от Казанлък (36 км с автомобил + 4.8 км пешеходно до Мегалита и обратно): 3 ч. разглеждане, 2 ч. 25 мин. придвижване, 45 мин. почивка и обяд.",
+      descEn: "Circular day route with 5 stops from Kazanlak (36 km by car + 4.8 km walking to Buzovgrad Megalith and back): 3h sightseeing, 2h 25m transit, 45m rest & lunch.",
+      bestTimeBg: "Целогодишно; най-комфортно април – октомври за пешеходния преход към Мегалита.",
+      bestTimeEn: "Year-round; most comfortable April – October for the hike to Buzovgrad Megalith.",
+      mode: "combined",
+      difficulty: "moderate",
+      distanceKm: 40.8,
+      durationMin: 375,
+      stopSlugs: [
+        "buzovgrad-megalith",
+        "kazanlak-thracian-tomb",
+        "kazanlak-art-gallery",
+        "historical-museum-iskra",
+        "golyama-kosmatka",
+      ],
+    },
+    {
+      id: "r2",
+      slug: "ot-rozata-do-proizvoditelya",
+      nameBg: "От розата до местния производител",
+      nameEn: "From the Rose to the Local Producer",
+      descBg: "Маршрут с 5 потвърдени спирки из Община Казанлък (Казанлък – Овощник – Кънчево), съчетаващ целогодишни музеи и розоварна „Лема“ с живите читалищни традиции по розобер и декемврийски празници.",
+      descEn: "A 5-stop route across Kazanlak Municipality (Kazanlak – Ovoshtnik – Kanchevo) uniting year-round museums and Lema Rose Distillery with authentic chitalishte rose-harvest and winter traditions.",
+      bestTimeBg: "Май – юни за розобер; целогодишно чрез Музея на розата, Розоварна „Лема“, „Кулата“ и декемврийската програма в Кънчево (5–12.12).",
+      bestTimeEn: "May – June for rose picking; year-round via Museum of Roses, Lema Distillery, Kulata, and Kanchevo's Dec 5–12 program.",
+      mode: "driving",
+      difficulty: "easy",
+      distanceKm: 26.0,
+      durationMin: 210,
+      stopSlugs: [
+        "museum-of-roses",
+        "ethnographic-complex-kulata",
+        "rose-distillery-lema",
+        "chitalishte-ovoshtnik",
+        "chitalishte-kanchevo",
+      ],
+    },
+  ],
+  visitRequests: [],
+};
+
+function loadStore() {
+  if (fs.existsSync(DATA_FILE)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(DATA_FILE, "utf8"));
+      let changed = false;
+      const initialBySlug = new Map(INITIAL_DATA.places.map((p) => [p.slug, p]));
+      parsed.places = (parsed.places || []).map((p) => {
+        const ref = initialBySlug.get(p.slug);
+        if (ref && (!p.imageUrl || p.imageUrl.startsWith("/images/cover-"))) {
+          changed = true;
+          return { ...p, imageUrl: ref.imageUrl, fallbackImage: ref.fallbackImage };
+        }
+        return p;
+      });
+      if (!Array.isArray(parsed.visitRequests)) {
+        parsed.visitRequests = [];
+        changed = true;
+      }
+      if (changed) saveStore(parsed);
+      return parsed;
+    } catch {
+      // fallback to initial
+    }
+  }
+  const clone = structuredClone(INITIAL_DATA);
+  saveStore(clone);
+  return clone;
+}
+
+function saveStore(store) {
+  try {
+    fs.writeFileSync(DATA_FILE, JSON.stringify(store, null, 2), "utf8");
+  } catch {
+    // ignore read-only container filesystem writes
+  }
+}
+
+function sanitizePlace(p) {
+  return {
+    ...p,
+    stamp: p.stamp
+      ? {
+          code: p.stamp.code,
+          titleBg: p.stamp.titleBg,
+          titleEn: p.stamp.titleEn,
+          group: p.stamp.group,
+          scanCount: p.stamp.scanCount,
+        }
+      : null,
+  };
+}
+
+function readJsonBody(req) {
+  return new Promise((resolve, reject) => {
+    let raw = "";
+    req.on("data", (chunk) => {
+      raw += chunk;
+      if (raw.length > 1024 * 1024) reject(new Error("Body too large"));
+    });
+    req.on("end", () => {
+      try {
+        resolve(raw ? JSON.parse(raw) : {});
+      } catch {
+        reject(new Error("Invalid JSON"));
+      }
+    });
+  });
+}
+
+function sendJson(res, status, data, extraHeaders = {}) {
+  res.writeHead(status, {
+    "Content-Type": "application/json; charset=utf-8",
+    ...extraHeaders,
+  });
+  res.end(JSON.stringify(data));
+}
+
+const APP_HTML = `<!doctype html>
+<html lang="bg">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Казанлък 365 | Туристически пътеводител</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <style>
+    :root {
+      --bg-limestone: #FAF7F2;
+      --bg-surface: #FFFFFF;
+      --bg-muted: #F3EDE3;
+      --ink: #221E1C;
+      --ink-muted: #625A53;
+      /* Official Kazanlak Municipality heraldic palette on light canvas */
+      --rose: #B31B2C;
+      --rose-soft: #FCEAEC;
+      --royal: #1B4B8A;
+      --royal-soft: #EAF1FB;
+      --gold: #C69214;
+      --gold-soft: #FBF4E1;
+      --pine: #2B6249;
+      --pine-soft: #E6F2EC;
+      --border: #E5DDD0;
+      --font-display: "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, sans-serif;
+      --font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      overflow-x: clip;
+      background: var(--bg-limestone);
+      color: var(--ink);
+      font-family: var(--font-sans);
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+    h1, h2, h3 {
+      font-family: var(--font-display);
+      font-weight: 600;
+      letter-spacing: -0.015em;
+      line-height: 1.25;
+      margin: 0;
+      overflow-wrap: break-word;
+    }
+    a { color: inherit; text-decoration: none; }
+    button, input, select, textarea { font-family: inherit; }
+    a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible {
+      outline: 2px solid var(--rose);
+      outline-offset: 2px;
+    }
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: rgba(250, 247, 242, 0.96);
+      border-bottom: 1px solid var(--border);
+      backdrop-filter: blur(8px);
+    }
+    .container { max-width: 1120px; margin: 0 auto; padding: 0 20px; }
+    .nav-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      min-height: 66px;
+      flex-wrap: wrap;
+      padding: 8px 0;
+    }
+    .brand { display: flex; align-items: center; gap: 11px; cursor: pointer; }
+    .brand-mark {
+      width: 42px; height: 42px; border-radius: 999px;
+      background: var(--bg-surface);
+      border: 1.5px solid var(--rose);
+      display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 2px 8px rgba(179, 27, 44, 0.12);
+      flex-shrink: 0;
+    }
+    .nav-links { display: flex; gap: 6px; flex-wrap: wrap; }
+    .nav-btn {
+      border: none; background: transparent; cursor: pointer;
+      padding: 8px 14px; border-radius: 999px; font-size: 14px; font-weight: 600;
+      color: var(--ink);
+    }
+    .nav-btn:hover { background: var(--bg-muted); }
+    .nav-btn.active { background: var(--rose); color: var(--bg-surface); }
+    .lang-box {
+      display: inline-flex; border: 1px solid var(--border);
+      background: var(--bg-surface); border-radius: 999px; padding: 2px;
+    }
+    .lang-btn {
+      border: none; background: transparent; cursor: pointer;
+      padding: 5px 11px; border-radius: 999px; font-size: 12px; font-weight: 700;
+      color: var(--ink-muted);
+    }
+    .lang-btn.active { background: var(--ink); color: var(--bg-surface); }
+    main { padding: 28px 0 80px; }
+    .card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      overflow: hidden;
+      box-shadow: 0 2px 10px rgba(35, 31, 29, 0.04);
+    }
+    .hero {
+      padding: 30px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 24px;
+      align-items: flex-end;
+      justify-content: space-between;
+    }
+    .pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 5px 12px; border-radius: 999px; font-size: 12px; font-weight: 700;
+    }
+    .pill-rose { background: var(--rose-soft); color: var(--rose); }
+    .pill-royal { background: var(--royal-soft); color: var(--royal); }
+    .pill-gold { background: var(--gold-soft); color: var(--gold); }
+    .pill-pine { background: var(--pine-soft); color: var(--pine); }
+    .pill-muted { background: var(--bg-muted); color: var(--ink-muted); }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+      padding: 10px 18px; border-radius: 999px; font-size: 14px; font-weight: 600;
+      border: 1px solid transparent; cursor: pointer;
+    }
+    .btn-primary { background: var(--rose); color: var(--bg-surface); }
+    .btn-secondary { background: var(--bg-limestone); border-color: var(--border); color: var(--ink); }
+    .btn:hover { opacity: 0.92; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+      gap: 20px;
+      margin-top: 20px;
+    }
+    .place-card {
+      display: flex; flex-direction: column; cursor: pointer;
+      transition: transform 150ms ease;
+    }
+    .place-card:hover { transform: translateY(-2px); }
+    .cover-wrap {
+      position: relative; width: 100%; height: 215px; overflow: hidden;
+      background: var(--bg-muted); flex-shrink: 0;
+    }
+    .cover-wrap img { width: 100%; height: 100%; object-fit: cover; object-position: center 22%; display: block; }
+    #map-preview-panel .cover-wrap { height: 185px; }
+    .detail-hero-stage {
+      position: relative; width: 100%; min-height: 300px; max-height: 480px;
+      padding: 18px; display: flex; align-items: center; justify-content: center;
+      overflow: hidden; background: var(--bg-muted);
+    }
+    .detail-hero-backdrop {
+      position: absolute; inset: 0; width: 100%; height: 100%;
+      object-fit: cover; filter: blur(22px) brightness(0.92);
+      transform: scale(1.1); opacity: 0.38; pointer-events: none;
+    }
+    .detail-hero-photo {
+      position: relative; z-index: 1; max-height: 444px; max-width: 100%;
+      width: auto; height: auto; object-fit: contain;
+      border-radius: 12px; box-shadow: 0 10px 28px rgba(34, 30, 28, 0.16); display: block;
+    }
+    .card-body { padding: 18px; display: flex; flex-direction: column; gap: 10px; flex: 1; }
+    .best-time {
+      margin-top: auto; padding-top: 10px; border-top: 1px solid var(--border);
+      font-size: 12px; color: var(--ink-muted);
+    }
+    .filters-bar {
+      display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
+      justify-content: space-between; margin-top: 24px;
+    }
+    .chip {
+      border: 1px solid var(--border); background: var(--bg-surface); color: var(--ink);
+      padding: 7px 14px; border-radius: 999px; font-size: 13px; font-weight: 600; cursor: pointer;
+    }
+    .chip.active { background: var(--ink); color: var(--bg-surface); border-color: var(--ink); }
+    .chip.season.active { background: var(--rose); border-color: var(--rose); }
+    .input {
+      padding: 9px 14px; border-radius: 12px; border: 1px solid var(--border);
+      background: var(--bg-surface); color: var(--ink); font-size: 14px;
+    }
+    .map-grid {
+      display: grid; grid-template-columns: 2fr 1fr; gap: 20px; margin-top: 20px;
+    }
+    @media (max-width: 860px) { .map-grid { grid-template-columns: 1fr; } }
+    @media (max-width: 900px) { .map-canvas { min-height: 420px; height: 420px; } }
+    .map-canvas {
+      background: #E9EFE7; border: 1px solid var(--border); border-radius: 16px;
+      overflow: hidden; min-height: 520px; height: 520px; position: relative;
+    }
+    .k365-pin-wrap { background: transparent; border: none; }
+    .leaflet-popup-content-wrapper { border-radius: 14px; padding: 0; overflow: hidden; }
+    .leaflet-popup-content { margin: 0; width: 220px !important; }
+    .form-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .meta-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+    @media (max-width: 640px) { .form-grid-2, .meta-grid-2 { grid-template-columns: 1fr; } }
+    .field-label { display: block; font-size: 12px; font-weight: 600; color: var(--ink-muted); margin-bottom: 4px; }
+    .leg-pills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+    .leg-pill {
+      border: 1px solid var(--border); background: var(--bg-limestone); color: var(--ink);
+      padding: 5px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; cursor: pointer;
+    }
+    .leg-pill:hover { background: var(--bg-muted); }
+    .leg-pill.active-r1 { background: var(--rose); color: #FFF; border-color: var(--rose); }
+    .leg-pill.active-r2 { background: var(--royal); color: #FFF; border-color: var(--royal); }
+    .turn-list {
+      display: flex; flex-direction: column; gap: 6px; max-height: 290px; overflow-y: auto; padding-right: 4px;
+    }
+    .turn-item {
+      display: flex; align-items: flex-start; gap: 9px; padding: 8px 10px;
+      border: 1px solid var(--border); border-radius: 10px; background: var(--bg-limestone); font-size: 12.5px; line-height: 1.4;
+    }
+    .turn-icon {
+      width: 22px; height: 22px; border-radius: 999px; background: var(--bg-surface); border: 1px solid var(--border);
+      display: inline-flex; align-items: center; justify-content: center; font-weight: 700; font-size: 12px; flex-shrink: 0;
+    }
+    .route-tabs { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .route-tab {
+      display: inline-flex; align-items: center; gap: 8px;
+      border: 1px solid var(--border); background: var(--bg-surface); color: var(--ink);
+      padding: 8px 15px; border-radius: 999px; font-size: 13px; font-weight: 600; cursor: pointer;
+    }
+    .route-tab:hover { background: var(--bg-muted); }
+    .route-tab.active-dark { background: var(--ink); color: var(--bg-surface); border-color: var(--ink); }
+    .route-tab.active-r1 { background: var(--rose); color: var(--bg-surface); border-color: var(--rose); }
+    .route-tab.active-r2 { background: var(--royal); color: var(--bg-surface); border-color: var(--royal); }
+    .route-dot { width: 9px; height: 9px; border-radius: 999px; display: inline-block; flex-shrink: 0; }
+    .route-stop-row {
+      display: flex; align-items: center; gap: 10px; padding: 9px 10px;
+      border: 1px solid var(--border); border-radius: 12px; background: var(--bg-limestone);
+      cursor: pointer; transition: border-color 140ms ease, background 140ms ease;
+    }
+    .route-stop-row:hover { background: var(--bg-surface); border-color: var(--ink-muted); }
+    .route-stop-num {
+      width: 24px; height: 24px; border-radius: 999px; color: #FFF;
+      font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+    }
+    .banner {
+      padding: 14px 18px; border-radius: 14px; font-size: 14px; font-weight: 600;
+      margin-bottom: 18px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    }
+    .progress-track {
+      height: 12px; width: 100%; background: var(--border); border-radius: 999px; overflow: hidden;
+    }
+    .progress-fill { height: 100%; background: var(--rose); border-radius: 999px; }
+    .admin-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
+    .qr-preview {
+      background: var(--bg-limestone); border: 1px dashed var(--border);
+      border-radius: 12px; padding: 10px 12px; font-size: 11px;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink-muted);
+    }
+    footer {
+      border-top: 1px solid var(--border); background: var(--bg-muted); padding: 22px 0;
+      font-size: 13px; color: var(--ink-muted);
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container nav-inner">
+      <div class="brand" onclick="navigate('/')">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="26" height="26" viewBox="0 0 32 32" fill="none">
+            <circle cx="16" cy="16" r="13.5" stroke="#C69214" stroke-width="1.2" stroke-dasharray="2.5 2"/>
+            <path d="M16 7.5C19.2 10 21 12.8 21 15.6C21 18.7 18.8 20.8 16 20.8C13.2 20.8 11 18.7 11 15.6C11 12.8 12.8 10 16 7.5Z" fill="#B31B2C"/>
+            <path d="M16 10.6C17.8 12.2 18.6 14 18 15.8C17.5 17.2 16.5 17.8 16 17.8C15.5 17.8 14.5 17.2 14 15.8C13.4 14 14.2 12.2 16 10.6Z" fill="#FCEAEC" opacity="0.55"/>
+            <path d="M16 20.8V25.5" stroke="#2B6249" stroke-width="1.8" stroke-linecap="round"/>
+            <path d="M16 23.2C18 22 19.8 22.3 20.5 23.8C19 24.7 17.4 24.4 16 23.2Z" fill="#2B6249"/>
+            <path d="M16 23.2C14 22 12.2 22.3 11.5 23.8C13 24.7 14.6 24.4 16 23.2Z" fill="#2B6249"/>
+          </svg>
+        </div>
+        <div>
+          <div id="brand-name" style="font-family:var(--font-display);font-weight:700;font-size:18px;letter-spacing:-0.015em;">Казанлък 365</div>
+          <div id="brand-sub" style="font-size:12px;color:var(--ink-muted);">Община Казанлък</div>
+        </div>
+      </div>
+
+      <nav class="nav-links" id="nav-links"></nav>
+
+      <div class="lang-box">
+        <button class="lang-btn" id="btn-bg" onclick="setLang('bg')">BG</button>
+        <button class="lang-btn" id="btn-en" onclick="setLang('en')">EN</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container" id="app"></main>
+
+  <footer>
+    <div class="container" style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;align-items:center;">
+      <span id="footer-note">Казанлък 365 — Туристически пътеводител за Община Казанлък (13 обекта, 3 събития, 4 партньора, 2 маршрута по 5 спирки)</span>
+      <button class="chip" onclick="navigate('/admin')">Admin Portal</button>
+    </div>
+  </footer>
+
+  <script>
+    const PASSPORT_KEY = "kazanlak365_passport_v1";
+    const LANG_KEY = "kazanlak365_lang";
+    let state = { places: [], routes: [], adminAuthenticated: false, lang: localStorage.getItem(LANG_KEY) || "bg", kind: "all", season: "all", q: "", routesMapView: "r1", activeLegIdx: -1, selectedPlaceId: null, passportFilter: "all" };
+
+    const TEXT = {
+      bg: {
+        region: "Община Казанлък",
+        title: "Казанлък 365",
+        subtitle: "Забележителности, сезонни събития, 2 туристически маршрута и дигитален паспорт с QR печати.",
+        nav: { discover: "Открий", map: "Карта", routes: "Маршрути", passport: "Паспорт", admin: "Админ" },
+        ctaMap: "Разгледай картата", ctaPassport: "Моят паспорт", collected: "Събрани печати",
+        all: "Всички", landmark: "Забележителности", event: "Събития", producer: "Партньори и производители",
+        seasons: { all: "Всички сезони", spring: "Пролет", summer: "Лято", autumn: "Есен", winter: "Зима", year_round: "Целогодишно" },
+        search: "Търси обект, събитие или партньор...",
+        bestTime: "Най-добро време за посещение",
+        hours: "Работно време", address: "Локация", back: "Назад",
+        directions: "Отвори в Google Maps",
+        detailsBtn: "Детайли", directionsBtn: "Навигация",
+        stampUnlocked: "Печатът е добавен успешно във вашия Дигитален паспорт!",
+        stampAlready: "Вече притежавате този печат в паспорта си.",
+        stampInvalid: "Невалиден QR токен.",
+        stampLockedHint: "Дигитален печат: сканирайте QR кода на място.",
+        routesTitle: "Туристически маршрути (2 маршрута по 5 спирки)",
+        stops: "Спирки по маршрута",
+        kmUnit: "км", minUnit: "мин", mUnit: "м",
+        modes: { walking: "Пеша", cycling: "С колело", driving: "С кола", combined: "Кола + пеша" },
+        demoPhotoCaption: "Демонстрационна снимка",
+        contactInfo: "Контакти",
+        phone: "Телефон",
+        email: "Имейл",
+        bookingInfo: "Достъп и организация",
+        officialBookingLink: "Официална страница / билети (URBO)",
+        roseRulesTitle: "Правила за опазване на розовите масиви",
+        roseRulesList: [
+          "Не чупете клонки и не тъпчете розовите храсти извън указаните пътеки.",
+          "Не оставяйте отпадъци в масивите — пазете природата и реколтата чисти.",
+          "Спазвайте указанията на домакините и уважавайте частната собственост."
+        ],
+        visitRequestTitle: "Заявка за посещение",
+        visitRequestNote: "Тази форма изпраща директна заявка за посещение или група (приложението не продава билети и не обработва плащания).",
+        visitorName: "Вашето име / Организация",
+        visitorContact: "Телефон или имейл за връзка",
+        preferredDate: "Предпочитана дата",
+        groupSize: "Брой посетители",
+        visitNote: "Бележка (желани дейности, превод на EN, дегустация...)",
+        sendRequest: "Изпрати заявка за посещение",
+        requestSent: "Заявката за посещение е записана успешно! За бързо потвърждение използвайте и посочените официални контакти на обекта.",
+        passportTitle: "Дигитален паспорт",
+        qrToolsSummary: "Тест на QR код / Опции",
+        collectedStatus: "✓ Събран",
+        lockedStatus: "Несъбран",
+        viewPlace: "Виж обекта",
+        rankLabel: "Текущ ранг",
+        ranks: [
+          { min: 0, title: "Пътешественик" },
+          { min: 3, title: "Откривател на Долината" },
+          { min: 8, title: "Приятел на Розата" },
+          { min: 13, title: "Посланик на Казанлък 365" },
+        ],
+        filterAll: "Всички", filterCollected: "Събрани", filterRemaining: "Оставащи",
+        resetPassport: "Нулирай паспорта",
+        pasteQr: "Постави QR линк за тест (/places/...?stamp=...)",
+        testBtn: "Отвори",
+        mapTitle: "Карта на обектите в Община Казанлък",
+        mapSub: "Всички 20 забележителности, събития и партньори — кликнете маркер за детайли",
+        noOverlay: "Без маршрут",
+        adminDemoBtn: "Админ QR демо",
+        footerNote: "Казанлък 365 — Туристически пътеводител за Община Казанлък",
+        adminPortal: "Админ портал",
+        docTitle: "Казанлък 365 | Туристически пътеводител",
+        readMore: "Прочети повече",
+        locationOnMap: "Локация на картата (OpenStreetMap)",
+        aboutTitle: "История и информация",
+        allPlacesTab: "Всички обекти",
+        route1Short: "Маршрут 1: История",
+        route2Short: "Маршрут 2: Роза и производители",
+        bothRoutesTab: "И двата маршрута",
+        driveFullRoute: "Навигация с кола (Google Maps)",
+        showOnRouteMap: "Покажи на картата",
+        routeExplorerTitle: "Интерактивна карта на маршрутите",
+        routeExplorerSub: "Изберете маршрут и етап (1→2, 2→3...), за да видите посоката и инструкциите за завои.",
+        bothRoutesInfo: "Изберете маршрут от бутоните или кликнете маркер на картата, за да разгледате спирките и завоите.",
+        clickStopHint: "Изберете етап за завои или кликнете спирка:",
+        openStopPage: "Отвори",
+        fullRouteLabel: "Цял маршрут",
+        stageLabel: "Етап",
+        walkBadge: "Пеша",
+        driveBadge: "С кола",
+        turnsTitle: "Инструкции по маршрута",
+        loadingTurns: "Зареждане на уличните завои...",
+        backToAllStops: "← Обратно към всички спирки",
+      },
+      en: {
+        region: "Kazanlak Municipality",
+        title: "Kazanlak 365",
+        subtitle: "Landmarks, seasonal events, 2 curated routes, and a collectible QR digital passport.",
+        nav: { discover: "Discover", map: "Map", routes: "Routes", passport: "Passport", admin: "Admin" },
+        ctaMap: "Explore Map", ctaPassport: "My Passport", collected: "Stamps collected",
+        all: "All", landmark: "Landmarks", event: "Events", producer: "Producers & Partners",
+        seasons: { all: "All seasons", spring: "Spring", summer: "Summer", autumn: "Autumn", winter: "Winter", year_round: "Year-round" },
+        search: "Search landmark, event, or partner...",
+        bestTime: "Best Time to Visit",
+        hours: "Opening Hours", address: "Location", back: "Back",
+        directions: "Open in Google Maps",
+        detailsBtn: "Details", directionsBtn: "Directions",
+        stampUnlocked: "Stamp unlocked and saved to your Digital Passport!",
+        stampAlready: "You already collected this stamp.",
+        stampInvalid: "Invalid QR token.",
+        stampLockedHint: "Digital stamp: scan the QR code on site.",
+        routesTitle: "Tourist Routes (2 routes, 5 stops each)",
+        stops: "Route Stops",
+        kmUnit: "km", minUnit: "min", mUnit: "m",
+        modes: { walking: "Walking", cycling: "Cycling", driving: "Driving", combined: "Car + Walk" },
+        demoPhotoCaption: "Illustrative photo",
+        contactInfo: "Contact Details",
+        phone: "Phone",
+        email: "Email",
+        bookingInfo: "Access & Organization",
+        officialBookingLink: "Official Website / Tickets (URBO)",
+        roseRulesTitle: "Rose Field Etiquette & Protection",
+        roseRulesList: [
+          "Do not break branches or trample rose bushes outside marked rows.",
+          "Leave no litter in the fields — keep the valley harvest clean.",
+          "Follow host instructions and respect private agricultural property."
+        ],
+        visitRequestTitle: "Request a Visit",
+        visitRequestNote: "This form submits an inquiry/visit request only (the app does not sell tickets or process payments).",
+        visitorName: "Your Name / Organization",
+        visitorContact: "Phone or Email",
+        preferredDate: "Preferred Date",
+        groupSize: "Group Size",
+        visitNote: "Note (requested activity, English translation, tasting...)",
+        sendRequest: "Send Visit Request",
+        requestSent: "Your visit request has been saved! For quick confirmation, you can also reach the host via the official contact details above.",
+        passportTitle: "Digital Passport",
+        qrToolsSummary: "QR Test & Options",
+        collectedStatus: "✓ Collected",
+        lockedStatus: "Locked",
+        viewPlace: "View place",
+        rankLabel: "Current rank",
+        ranks: [
+          { min: 0, title: "Traveler" },
+          { min: 3, title: "Valley Explorer" },
+          { min: 8, title: "Friend of the Rose" },
+          { min: 13, title: "Kazanlak 365 Ambassador" },
+        ],
+        filterAll: "All", filterCollected: "Collected", filterRemaining: "Remaining",
+        resetPassport: "Reset Passport",
+        pasteQr: "Paste QR link to test (/places/...?stamp=...)",
+        testBtn: "Open",
+        mapTitle: "Kazanlak Places Map",
+        mapSub: "All 20 landmarks, events, and partners in Kazanlak Municipality — click any pin for details",
+        noOverlay: "No route overlay",
+        adminDemoBtn: "Admin QR Demo",
+        footerNote: "Kazanlak 365 — Regional Tourism Guide for Kazanlak Municipality",
+        adminPortal: "Admin Portal",
+        docTitle: "Kazanlak 365 | Regional Tourism Guide",
+        readMore: "Read more",
+        locationOnMap: "Location on Map (OpenStreetMap)",
+        aboutTitle: "About & History",
+        allPlacesTab: "All Places",
+        route1Short: "Route 1: History",
+        route2Short: "Route 2: Rose & Producers",
+        bothRoutesTab: "Both Routes",
+        driveFullRoute: "Drive Full Route (Google Maps)",
+        showOnRouteMap: "Show on Map",
+        routeExplorerTitle: "Interactive Route Map",
+        routeExplorerSub: "Pick a route and stage (1→2, 2→3...) to view travel direction and turn-by-turn directions.",
+        bothRoutesInfo: "Choose Route 1 or Route 2 above, or click any numbered pin on the map for details.",
+        clickStopHint: "Pick a stage for turns or click a stop:",
+        openStopPage: "Open",
+        fullRouteLabel: "Full Route",
+        stageLabel: "Stage",
+        walkBadge: "Walk",
+        driveBadge: "Drive",
+        turnsTitle: "Turn-by-Turn Directions",
+        loadingTurns: "Loading street turns...",
+        backToAllStops: "← Back to all stops",
+      }
+    };
+
+    function getRankTitle(count) {
+      const ranks = TEXT[state.lang].ranks;
+      let current = ranks[0].title;
+      for (const r of ranks) {
+        if (count >= r.min) current = r.title;
+      }
+      return current;
+    }
+
+    function getPassport() {
+      try {
+        const arr = JSON.parse(localStorage.getItem(PASSPORT_KEY) || "[]");
+        return Array.isArray(arr) ? arr : [];
+      } catch { return []; }
+    }
+    function saveStamp(record) {
+      const list = getPassport();
+      if (list.some(x => x.code === record.code)) return { already: true, list };
+      const next = [record, ...list];
+      localStorage.setItem(PASSPORT_KEY, JSON.stringify(next));
+      return { already: false, list: next };
+    }
+    function setLang(l) {
+      state.lang = l;
+      localStorage.setItem(LANG_KEY, l);
+      render();
+    }
+    function navigate(url) {
+      history.pushState({}, "", url);
+      window.scrollTo({ top: 0, behavior: "instant" });
+      handleRoute();
+    }
+    window.addEventListener("popstate", () => handleRoute());
+
+    async function loadState() {
+      const res = await fetch("/api/demo/state");
+      const data = await res.json();
+      state.places = data.places;
+      state.routes = data.routes;
+      state.adminAuthenticated = data.adminAuthenticated;
+      if (!state.selectedPlaceId && state.places[0]) state.selectedPlaceId = state.places[0].id;
+    }
+
+    function tObj(p, bgKey, enKey) { return state.lang === "bg" ? p[bgKey] : p[enKey]; }
+    function esc(s) {
+      return String(s || "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+    }
+
+    function renderNav(pathname) {
+      const t = TEXT[state.lang];
+      document.title = t.docTitle;
+      document.documentElement.lang = state.lang;
+      document.getElementById("brand-name").textContent = t.title;
+      document.getElementById("brand-sub").textContent = t.region;
+      document.getElementById("footer-note").textContent = t.footerNote;
+      const footerAdmin = document.querySelector("footer button");
+      if (footerAdmin) footerAdmin.textContent = t.adminPortal;
+      document.getElementById("btn-bg").className = "lang-btn" + (state.lang === "bg" ? " active" : "");
+      document.getElementById("btn-en").className = "lang-btn" + (state.lang === "en" ? " active" : "");
+
+      const items = [
+        { path: "/", label: t.nav.discover },
+        { path: "/map", label: t.nav.map },
+        { path: "/routes", label: t.nav.routes },
+        { path: "/passport", label: t.nav.passport },
+      ];
+      document.getElementById("nav-links").innerHTML = items.map(it => {
+        const active = it.path === "/" ? pathname === "/" : pathname.startsWith(it.path);
+        return \`<button class="nav-btn \${active ? "active" : ""}" onclick="navigate('\${it.path}')">\${it.label}</button>\`;
+      }).join("");
+    }
+
+    function renderDiscover() {
+      const t = TEXT[state.lang];
+      const passport = getPassport();
+      const collectedSet = new Set(passport.map(s => s.code));
+      const filtered = state.places.filter(p => {
+        if (state.kind !== "all" && p.kind !== state.kind) return false;
+        if (state.season !== "all" && !p.bestSeasons.includes(state.season) && !p.bestSeasons.includes("year_round")) return false;
+        if (state.q) {
+          const hay = (p.nameBg + " " + p.nameEn + " " + p.shortDescBg + " " + p.shortDescEn).toLowerCase();
+          if (!hay.includes(state.q.toLowerCase())) return false;
+        }
+        return true;
+      });
+
+      return \`
+        <section class="card hero">
+          <div style="flex:1 1 340px;max-width:640px;">
+            <span class="pill pill-rose">\${t.region}</span>
+            <h1 style="font-size:clamp(28px,4vw,44px);margin-top:12px;">\${t.title}</h1>
+            <p style="color:var(--ink-muted);margin:12px 0 18px;">\${t.subtitle}</p>
+            <div style="display:flex;gap:10px;flex-wrap:wrap;">
+              <button class="btn btn-primary" onclick="navigate('/map')">\${t.ctaMap}</button>
+              <button class="btn btn-secondary" onclick="navigate('/passport')">\${t.ctaPassport}</button>
+            </div>
+          </div>
+          <div class="card" style="padding:16px 22px;background:var(--bg-limestone);cursor:pointer;flex:0 1 auto;" onclick="navigate('/passport')">
+            <div style="font-size:12px;color:var(--ink-muted);">\${t.collected}</div>
+            <div style="font-family:var(--font-display);font-size:28px;font-weight:700;">\${collectedSet.size} / \${state.places.length}</div>
+          </div>
+        </section>
+
+        <div class="filters-bar">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            \${["all","landmark","event","producer"].map(k => \`
+              <button class="chip \${state.kind === k ? "active" : ""}" onclick="state.kind='\${k}';render();">\${t[k]}</button>
+            \`).join("")}
+          </div>
+          <input class="input" style="min-width:220px;flex:1 1 260px;max-width:100%;" type="search" value="\${esc(state.q)}" placeholder="\${t.search}" oninput="state.q=this.value;render();" />
+        </div>
+
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;">
+          \${["all","spring","summer","autumn","winter","year_round"].map(s => \`
+            <button class="chip season \${state.season === s ? "active" : ""}" onclick="state.season='\${s}';render();">\${t.seasons[s]}</button>
+          \`).join("")}
+        </div>
+
+        <section class="grid">
+          \${filtered.map(p => {
+            const got = p.stamp && collectedSet.has(p.stamp.code);
+            const badgeClass = p.kind === "event" ? "pill-gold" : p.kind === "producer" ? "pill-royal" : "pill-rose";
+            const fb = p.fallbackImage || "/images/cover-museum.svg";
+            return \`
+              <article class="card place-card" onclick="navigate('/places/\${p.slug}')">
+                <div class="cover-wrap">
+                  <img src="\${p.imageUrl}" alt="\${esc(tObj(p,'nameBg','nameEn'))}" loading="lazy" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src='\${fb}';" />
+                  <span class="pill \${badgeClass}" style="position:absolute;top:12px;left:12px;">\${t[p.kind]}</span>
+                  \${got ? \`<span class="pill pill-pine" style="position:absolute;top:12px;right:12px;">✓</span>\` : ""}
+                </div>
+                <div class="card-body">
+                  \${p.demoPhoto ? \`<div style="font-size:11px;font-weight:600;color:var(--ink-muted);">\${t.demoPhotoCaption}</div>\` : ""}
+                  \${p.eventDateRangeBg ? \`<div style="font-size:12px;font-weight:700;color:var(--gold);">\${esc(tObj(p,'eventDateRangeBg','eventDateRangeEn'))}</div>\` : ""}
+                  <h2 style="font-size:20px;">\${esc(tObj(p,'nameBg','nameEn'))}</h2>
+                  <p style="font-size:14px;color:var(--ink-muted);margin:0;">\${esc(tObj(p,'shortDescBg','shortDescEn'))}</p>
+                  \${!p.eventDateRangeBg ? \`<div class="best-time">\${esc(tObj(p,'bestTimeBg','bestTimeEn'))}</div>\` : \`<div class="best-time">\${esc(tObj(p,'addressBg','addressEn'))}</div>\`}
+                </div>
+              </article>
+            \`;
+          }).join("")}
+        </section>
+      \`;
+    }
+
+    function projectCoord(lat, lng) {
+      const x = ((lng - 25.12) / (25.62 - 25.12)) * 740 + 30;
+      const y = ((42.82 - lat) / (42.82 - 42.50)) * 440 + 30;
+      return [Math.round(x), Math.round(y)];
+    }
+
+    let leafletMap = null;
+    let routesLeafletMap = null;
+    let detailLeafletMap = null;
+    let routesMarkerBySlug = new Map();
+    const routeLegsCache = new Map();
+
+    function destroyMaps() {
+      if (leafletMap) { leafletMap.remove(); leafletMap = null; }
+      if (routesLeafletMap) { routesLeafletMap.remove(); routesLeafletMap = null; }
+      if (detailLeafletMap) { detailLeafletMap.remove(); detailLeafletMap = null; }
+      routesMarkerBySlug = new Map();
+    }
+
+    function kindPinColor(kind) {
+      if (kind === "event") return "#C69214";
+      if (kind === "producer") return "#1B4B8A";
+      return "#B31B2C";
+    }
+
+    function routeColor(routeId) {
+      return routeId === "r2" ? "#1B4B8A" : "#B31B2C";
+    }
+
+    function buildRouteGoogleMapsUrl(stops) {
+      if (!stops || stops.length < 2) return "https://www.google.com/maps";
+      const origin = stops[0].lat + "," + stops[0].lng;
+      const dest = stops[stops.length - 1].lat + "," + stops[stops.length - 1].lng;
+      const mid = stops.slice(1, -1).map(s => s.lat + "," + s.lng).join("|");
+      return "https://www.google.com/maps/dir/?api=1&origin=" + encodeURIComponent(origin) + "&destination=" + encodeURIComponent(dest) + (mid ? "&waypoints=" + encodeURIComponent(mid) : "") + "&travelmode=driving";
+    }
+
+    function createNumberedPinIcon(num, color, got) {
+      const ring = got ? "#C69214" : "#FFFFFF";
+      return L.divIcon({
+        className: "k365-pin-wrap",
+        iconSize: [32, 32],
+        iconAnchor: [16, 16],
+        html: \`<div style="width:32px;height:32px;border-radius:999px;background:\${color};border:3px solid \${ring};box-shadow:0 3px 10px rgba(0,0,0,0.32);display:flex;align-items:center;justify-content:center;color:#FFF;font-weight:700;font-size:13px;">\${num}</div>\`,
+      });
+    }
+
+    function renderCompactPopupHtml(p, badgeLabel, badgeColor) {
+      const t = TEXT[state.lang];
+      return \`
+        <div style="font-family:var(--font-sans);padding:11px 12px;">
+          \${badgeLabel ? \`<div style="display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;color:#FFF;background:\${badgeColor || '#B31B2C'};margin-bottom:5px;">\${esc(badgeLabel)}</div>\` : ""}
+          <div style="font-weight:700;font-size:13.5px;color:#221E1C;line-height:1.3;">\${esc(tObj(p,'nameBg','nameEn'))}</div>
+          <div style="font-size:11.5px;color:#625A53;margin:4px 0 8px;line-height:1.35;">\${esc(tObj(p,'addressBg','addressEn'))}</div>
+          <button class="btn btn-primary" style="width:100%;padding:6px 10px;font-size:12px;" onclick="navigate('/places/\${p.slug}')">\${t.readMore} →</button>
+        </div>
+      \`;
+    }
+
+    function formatDist(meters) {
+      const t = TEXT[state.lang];
+      if (!Number.isFinite(meters) || meters <= 0) return "";
+      if (meters >= 1000) return (meters / 1000).toFixed(1) + " " + t.kmUnit;
+      return Math.round(meters / 10) * 10 + " " + t.mUnit;
+    }
+
+    function formatOsrmStep(step) {
+      const man = step.maneuver || {};
+      const typ = man.type || "turn";
+      const mod = man.modifier || "straight";
+      const street = step.name ? step.name.trim() : "";
+      const exitNum = man.exit || 1;
+      let icon = "↑";
+      let bg = "Продължете направо";
+      let en = "Continue straight";
+
+      if (typ === "depart") {
+        icon = "▶";
+        bg = "Тръгнете";
+        en = "Start driving";
+      } else if (typ === "arrive") {
+        icon = "⚑";
+        bg = "Пристигане на спирката";
+        en = "Arrive at stop";
+      } else if (typ === "roundabout" || typ === "rotary") {
+        icon = "↻";
+        bg = "На кръговото излезте на " + exitNum + "-ия изход";
+        en = "At the roundabout take exit " + exitNum;
+      } else if (mod === "left") {
+        icon = "↰";
+        bg = typ === "fork" ? "Дръжте вляво" : "Завийте наляво";
+        en = typ === "fork" ? "Keep left at fork" : "Turn left";
+      } else if (mod === "slight left") {
+        icon = "↖";
+        bg = "Завийте леко наляво";
+        en = "Keep slight left";
+      } else if (mod === "sharp left") {
+        icon = "↰";
+        bg = "Остър завой наляво";
+        en = "Sharp left turn";
+      } else if (mod === "right") {
+        icon = "↱";
+        bg = typ === "fork" ? "Дръжте вдясно" : "Завийте надясно";
+        en = typ === "fork" ? "Keep right at fork" : "Turn right";
+      } else if (mod === "slight right") {
+        icon = "↗";
+        bg = "Завийте леко надясно";
+        en = "Keep slight right";
+      } else if (mod === "sharp right") {
+        icon = "↱";
+        bg = "Остър завой надясно";
+        en = "Sharp right turn";
+      } else if (mod === "uturn") {
+        icon = "↶";
+        bg = "Обратен завой";
+        en = "Make a U-turn";
+      }
+
+      if (street && typ !== "arrive") {
+        bg += " по „" + street + "“";
+        en += " onto " + street;
+      }
+      return { icon, textBg: bg, textEn: en, distM: step.distance || 0 };
+    }
+
+    function extractLegCoordsAndSteps(osrmLeg, fallbackFrom, fallbackTo) {
+      const coords = [];
+      const steps = [];
+      (osrmLeg.steps || []).forEach((st, i, arr) => {
+        const raw = (st.geometry && st.geometry.coordinates) || [];
+        raw.forEach(c => {
+          const pt = [c[1], c[0]];
+          const last = coords[coords.length - 1];
+          if (!last || last[0] !== pt[0] || last[1] !== pt[1]) coords.push(pt);
+        });
+        if (st.distance >= 25 || (st.maneuver && st.maneuver.type === "arrive" && i === arr.length - 1)) {
+          steps.push(formatOsrmStep(st));
+        }
+      });
+      if (coords.length < 2) {
+        coords.push([fallbackFrom.lat, fallbackFrom.lng], [fallbackTo.lat, fallbackTo.lng]);
+      }
+      return { coords, steps, distanceM: osrmLeg.distance || 0, durationSec: osrmLeg.duration || 0 };
+    }
+
+    async function fetchOsrmSegment(stopsArr) {
+      const coordStr = stopsArr.map(p => p.lng + "," + p.lat).join(";");
+      try {
+        const res = await fetch("https://router.project-osrm.org/route/v1/driving/" + coordStr + "?overview=full&geometries=geojson&steps=true");
+        if (!res.ok) return null;
+        const data = await res.json();
+        return data && data.routes && data.routes[0] ? data.routes[0] : null;
+      } catch {
+        return null;
+      }
+    }
+
+    async function ensureRouteLegs(route) {
+      if (routeLegsCache.has(route.id)) return routeLegsCache.get(route.id);
+      const stops = route.stopSlugs.map(sl => state.places.find(p => p.slug === sl)).filter(Boolean);
+      const legs = [];
+
+      if (route.id === "r1" && stops.length === 5) {
+        // Split Route 1 around pedestrian downtown (Art Gallery -> Iskra) to prevent downtown 1-way car loops
+        const [partA, partB] = await Promise.all([
+          fetchOsrmSegment([stops[0], stops[1], stops[2]]),
+          fetchOsrmSegment([stops[3], stops[4]]),
+        ]);
+        const leg0Data = partA && partA.legs && partA.legs[0]
+          ? extractLegCoordsAndSteps(partA.legs[0], stops[0], stops[1])
+          : { coords: [[stops[0].lat, stops[0].lng], [stops[1].lat, stops[1].lng]], steps: [], distanceM: 0, durationSec: 0 };
+        leg0Data.steps.unshift({
+          icon: "🥾",
+          textBg: "Слезте пеша от Мегалита до с. Бузовград (2.4 км), след което потеглете с кола към Казанлък.",
+          textEn: "Walk 2.4 km down from Buzovgrad Megalith to your car, then drive toward Kazanlak.",
+          distM: 2400,
+        });
+        legs.push({ idx: 0, from: stops[0], to: stops[1], isWalk: false, ...leg0Data });
+
+        const leg1Data = partA && partA.legs && partA.legs[1]
+          ? extractLegCoordsAndSteps(partA.legs[1], stops[1], stops[2])
+          : { coords: [[stops[1].lat, stops[1].lng], [stops[2].lat, stops[2].lng]], steps: [], distanceM: 0, durationSec: 0 };
+        legs.push({ idx: 1, from: stops[1], to: stops[2], isWalk: false, ...leg1Data });
+
+        // Pedestrian leg 3 -> 4 (Kazanlak Art Gallery -> Iskra Museum)
+        legs.push({
+          idx: 2,
+          from: stops[2],
+          to: stops[3],
+          isWalk: true,
+          distanceM: 220,
+          durationSec: 180,
+          coords: [[stops[2].lat, stops[2].lng], [stops[3].lat, stops[3].lng]],
+          steps: [{
+            icon: "🚶",
+            textBg: "Оставете автомобила паркиран в центъра и минете пеша (~220 м, 3 мин.) от Художествената галерия до Исторически музей „Искра“.",
+            textEn: "Leave the car parked centrally and walk (~220 m, 3 min) along the pedestrian zone from the Art Gallery to Iskra Museum.",
+            distM: 220,
+          }],
+        });
+
+        const leg3Data = partB && partB.legs && partB.legs[0]
+          ? extractLegCoordsAndSteps(partB.legs[0], stops[3], stops[4])
+          : { coords: [[stops[3].lat, stops[3].lng], [stops[4].lat, stops[4].lng]], steps: [], distanceM: 0, durationSec: 0 };
+        legs.push({ idx: 3, from: stops[3], to: stops[4], isWalk: false, ...leg3Data });
+      } else {
+        const osrmRoute = await fetchOsrmSegment(stops);
+        for (let i = 0; i < stops.length - 1; i++) {
+          const osrmLeg = osrmRoute && osrmRoute.legs && osrmRoute.legs[i];
+          const data = osrmLeg
+            ? extractLegCoordsAndSteps(osrmLeg, stops[i], stops[i + 1])
+            : { coords: [[stops[i].lat, stops[i].lng], [stops[i + 1].lat, stops[i + 1].lng]], steps: [], distanceM: 0, durationSec: 0 };
+          legs.push({ idx: i, from: stops[i], to: stops[i + 1], isWalk: false, ...data });
+        }
+      }
+
+      routeLegsCache.set(route.id, legs);
+      return legs;
+    }
+
+    function addDirectionArrow(mapInstance, latlngs, color, opacity) {
+      if (!latlngs || latlngs.length < 2) return null;
+      const midIdx = Math.max(0, Math.min(latlngs.length - 2, Math.floor((latlngs.length - 1) * 0.52)));
+      const p1 = latlngs[midIdx];
+      const p2 = latlngs[midIdx + 1];
+      const dx = (p2[1] - p1[1]) * Math.cos((p1[0] * Math.PI) / 180);
+      const dy = p2[0] - p1[0];
+      if (Math.abs(dx) < 1e-7 && Math.abs(dy) < 1e-7) return null;
+      const deg = (Math.atan2(-dy, dx) * 180) / Math.PI;
+      const midLat = (p1[0] + p2[0]) / 2;
+      const midLng = (p1[1] + p2[1]) / 2;
+      const icon = L.divIcon({
+        className: "k365-pin-wrap",
+        iconSize: [22, 22],
+        iconAnchor: [11, 11],
+        html: \`<div style="width:22px;height:22px;border-radius:999px;background:#FFF;border:2px solid \${color};opacity:\${opacity};display:flex;align-items:center;justify-content:center;box-shadow:0 2px 5px rgba(0,0,0,0.22);transform:rotate(\${deg.toFixed(1)}deg);"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="\${color}" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 6 15 12 9 18"></polyline></svg></div>\`,
+      });
+      return L.marker([midLat, midLng], { icon, interactive: false }).addTo(mapInstance);
+    }
+
+    function focusRouteStop(slug) {
+      const entry = routesMarkerBySlug.get(slug);
+      if (!entry || !routesLeafletMap) return;
+      routesLeafletMap.setView(entry.marker.getLatLng(), Math.max(routesLeafletMap.getZoom(), 14), { animate: true });
+      entry.marker.openPopup();
+    }
+
+    function selectRouteLeg(idx) {
+      state.activeLegIdx = idx;
+      render();
+    }
+
+    function renderMapPreviewHtml(selected) {
+      if (!selected) return "";
+      const t = TEXT[state.lang];
+      const collectedSet = new Set(getPassport().map(s => s.code));
+      const got = selected.stamp && collectedSet.has(selected.stamp.code);
+      const fb = selected.fallbackImage || "/images/cover-museum.svg";
+      return \`
+        <div class="cover-wrap" style="border-radius:12px;">
+          <img src="\${selected.imageUrl}" alt="\${esc(tObj(selected,'nameBg','nameEn'))}" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src='\${fb}';" />
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          <span class="pill \${selected.kind === 'event' ? 'pill-gold' : selected.kind === 'producer' ? 'pill-royal' : 'pill-rose'}">\${t[selected.kind]}</span>
+          \${got ? \`<span class="pill pill-pine">\${t.collectedStatus}</span>\` : ""}
+        </div>
+        <h2 style="font-size:21px;">\${esc(tObj(selected,'nameBg','nameEn'))}</h2>
+        <p style="font-size:14px;color:var(--ink-muted);margin:0;">\${esc(tObj(selected,'shortDescBg','shortDescEn'))}</p>
+        <div style="background:var(--gold-soft);padding:10px 12px;border-radius:10px;font-size:12px;">
+          <strong>\${t.bestTime}:</strong> \${esc(tObj(selected,'bestTimeBg','bestTimeEn'))}
+        </div>
+        <div style="display:flex;gap:8px;margin-top:auto;">
+          <button class="btn btn-primary" style="flex:1;" onclick="navigate('/places/\${selected.slug}')">\${t.readMore}</button>
+          <a class="btn btn-secondary" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=\${selected.lat},\${selected.lng}">\${t.directionsBtn}</a>
+        </div>
+      \`;
+    }
+
+    function initMainLeafletMap() {
+      const container = document.getElementById("kazanlak-leaflet-map");
+      if (!container) return;
+      const collectedSet = new Set(getPassport().map(s => s.code));
+      const mapPlaces = state.places.filter(p => state.kind === "all" || p.kind === state.kind);
+
+      if (!window.L) {
+        container.innerHTML = renderFallbackSvgMap(mapPlaces, null, collectedSet);
+        return;
+      }
+
+      const bounds = L.latLngBounds([42.40, 25.05], [42.92, 25.70]);
+      leafletMap = L.map(container, {
+        center: [42.65, 25.38],
+        zoom: 12,
+        minZoom: 11,
+        maxZoom: 17,
+        maxBounds: bounds,
+        maxBoundsViscosity: 0.85,
+      });
+
+      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        attribution: "&copy; OpenStreetMap contributors",
+        maxZoom: 18,
+      }).addTo(leafletMap);
+
+      mapPlaces.forEach(p => {
+        const color = kindPinColor(p.kind);
+        const got = p.stamp && collectedSet.has(p.stamp.code);
+        const isSel = state.selectedPlaceId === p.id;
+        const size = isSel ? 32 : 26;
+        const ring = got ? "#C69214" : "#FFFFFF";
+        const inner = got
+          ? '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#FFF" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>'
+          : '<span style="width:7px;height:7px;border-radius:999px;background:#FFF;display:block;"></span>';
+
+        const icon = L.divIcon({
+          className: "k365-pin-wrap",
+          iconSize: [size, size],
+          iconAnchor: [size / 2, size / 2],
+          html: \`<div style="width:\${size}px;height:\${size}px;border-radius:999px;background:\${color};border:3px solid \${ring};box-shadow:0 3px 10px rgba(0,0,0,0.3);display:flex;align-items:center;justify-content:center;">\${inner}</div>\`,
+        });
+
+        const marker = L.marker([p.lat, p.lng], { icon }).addTo(leafletMap);
+        marker.bindPopup(renderCompactPopupHtml(p, "", ""), { maxWidth: 230, autoPanPaddingTopLeft: [24, 56], autoPanPaddingBottomRight: [24, 24] });
+        marker.on("click", () => {
+          state.selectedPlaceId = p.id;
+          const panel = document.getElementById("map-preview-panel");
+          if (panel) panel.innerHTML = renderMapPreviewHtml(p);
+        });
+      });
+
+      if (mapPlaces.length >= 2) {
+        leafletMap.fitBounds(L.latLngBounds(mapPlaces.map(p => [p.lat, p.lng])), { padding: [36, 36] });
+      }
+    }
+
+    function renderFallbackSvgMap(mapPlaces, activeRoute, collectedSet) {
+      let polyline = "";
+      if (activeRoute) {
+        const pts = activeRoute.stopSlugs
+          .map(sl => state.places.find(p => p.slug === sl))
+          .filter(Boolean)
+          .map(p => projectCoord(p.lat, p.lng).join(","))
+          .join(" ");
+        if (pts) polyline = \`<polyline points="\${pts}" fill="none" stroke="#B31B2C" stroke-width="4" stroke-dasharray="8 6" />\`;
+      }
+      const [kopX, kopY] = projectCoord(42.6105, 25.312);
+      const [kazX, kazY] = projectCoord(42.6194, 25.393);
+      const [enX, enY] = projectCoord(42.6695, 25.408);
+      const [shX, shY] = projectCoord(42.7486, 25.3219);
+      return \`<svg viewBox="0 0 800 500" style="width:100%;height:100%;display:block;">
+        <rect width="800" height="500" fill="#E9EFE7"/>
+        <path d="M0 130 Q260 65 520 115 T800 95 L800 0 L0 0 Z" fill="#D4E0D2"/>
+        <ellipse cx="\${kopX}" cy="\${kopY}" rx="42" ry="18" fill="#8CC0D8" opacity="0.7"/>
+        <text x="\${kopX}" y="\${kopY + 30}" text-anchor="middle" font-size="11" fill="#5F564F">Копринка</text>
+        <text x="\${kazX + 14}" y="\${kazY + 22}" font-size="12" fill="#221E1C" font-weight="700">Казанлък</text>
+        <text x="\${enX + 14}" y="\${enY + 4}" font-size="11" fill="#5F564F">Енина</text>
+        <text x="\${shX + 14}" y="\${shY + 4}" font-size="11" fill="#5F564F" font-weight="600">връх Шипка</text>
+        \${polyline}
+        \${mapPlaces.map(p => {
+          const [cx, cy] = projectCoord(p.lat, p.lng);
+          const color = kindPinColor(p.kind);
+          const got = p.stamp && collectedSet.has(p.stamp.code);
+          return \`<circle style="cursor:pointer;" onclick="state.selectedPlaceId='\${p.id}';const el=document.getElementById('map-preview-panel');if(el)el.innerHTML=renderMapPreviewHtml(state.places.find(x=>x.id==='\${p.id}'));" cx="\${cx}" cy="\${cy}" r="11" fill="\${color}" stroke="\${got ? '#C69214' : '#FFF'}" stroke-width="3"/>\`;
+        }).join("")}
+      </svg>\`;
+    }
+
+    function renderMap() {
+      const t = TEXT[state.lang];
+      const mapPlaces = state.places.filter(p => state.kind === "all" || p.kind === state.kind);
+      const selected = mapPlaces.find(p => p.id === state.selectedPlaceId) || mapPlaces[0] || state.places[0];
+
+      return \`
+        <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:14px;align-items:flex-end;">
+          <div>
+            <h1 style="font-size:32px;">\${t.mapTitle}</h1>
+            <p style="margin:4px 0 0;color:var(--ink-muted);font-size:14px;">\${t.mapSub}</p>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            \${["all","landmark","event","producer"].map(k => {
+              const dotClr = k === "landmark" ? "#B31B2C" : k === "event" ? "#C69214" : k === "producer" ? "#1B4B8A" : "";
+              return \`
+                <button class="chip \${state.kind === k ? "active" : ""}" style="display:inline-flex;align-items:center;gap:7px;" onclick="state.kind='\${k}';render();">
+                  \${dotClr ? \`<span class="route-dot" style="background:\${state.kind === k ? '#FFF' : dotClr};"></span>\` : ""}\${t[k]}
+                </button>
+              \`;
+            }).join("")}
+          </div>
+        </div>
+
+        <div class="map-grid">
+          <div id="kazanlak-leaflet-map" class="map-canvas"></div>
+          <aside id="map-preview-panel" class="card" style="padding:18px;display:flex;flex-direction:column;gap:12px;">
+            \${renderMapPreviewHtml(selected)}
+          </aside>
+        </div>
+      \`;
+    }
+
+    function renderTurnsPanelHtml(route) {
+      const t = TEXT[state.lang];
+      const legs = routeLegsCache.get(route.id);
+      if (!legs) return \`<div style="font-size:13px;color:var(--ink-muted);padding:12px 0;">\${t.loadingTurns}</div>\`;
+      const leg = legs[state.activeLegIdx];
+      if (!leg) return "";
+      const color = routeColor(route.id);
+      const durMin = Math.max(1, Math.round(leg.durationSec / 60));
+      return \`
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+          <span class="pill \${leg.isWalk ? 'pill-pine' : route.id === 'r2' ? 'pill-royal' : 'pill-rose'}">\${t.stageLabel} \${leg.idx + 1}→\${leg.idx + 2} • \${leg.isWalk ? t.walkBadge : t.driveBadge}</span>
+          <span style="font-size:12px;font-weight:700;color:var(--ink-muted);">\${formatDist(leg.distanceM)} • ~\${durMin} \${t.minUnit}</span>
+        </div>
+        <div style="font-size:13px;font-weight:700;color:\${color};line-height:1.35;">
+          \${esc(tObj(leg.from,'nameBg','nameEn'))} → \${esc(tObj(leg.to,'nameBg','nameEn'))}
+        </div>
+        <div class="turn-list">
+          \${leg.steps.map(st => \`
+            <div class="turn-item">
+              <span class="turn-icon">\${st.icon}</span>
+              <div style="flex:1;min-width:0;">\${esc(state.lang === 'bg' ? st.textBg : st.textEn)}</div>
+              \${st.distM > 0 ? \`<span style="font-size:11px;font-weight:700;color:var(--ink-muted);flex-shrink:0;">\${formatDist(st.distM)}</span>\` : ""}
+            </div>
+          \`).join("")}
+        </div>
+        <button class="chip" style="align-self:flex-start;font-size:12px;" onclick="selectRouteLeg(-1)">\${t.backToAllStops}</button>
+      \`;
+    }
+
+    async function initRoutesLeafletMap() {
+      const container = document.getElementById("routes-leaflet-map");
+      if (!container || !window.L) return;
+      const mapRef = container;
+      const collectedSet = new Set(getPassport().map(s => s.code));
+      const activeRoutes =
+        state.routesMapView === "both"
+          ? state.routes
+          : state.routes.filter(r => r.id === state.routesMapView);
+
+      const bounds = L.latLngBounds([42.40, 25.05], [42.92, 25.70]);
+      routesLeafletMap = L.map(container, {
+        center: [42.65, 25.38],
+        zoom: 12,
+        minZoom: 11,
+        maxZoom: 17,
+        maxBounds: bounds,
+        maxBoundsViscosity: 0.85,
+      });
+
+      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        attribution: "&copy; OpenStreetMap contributors",
+        maxZoom: 18,
+      }).addTo(routesLeafletMap);
+
+      routesMarkerBySlug = new Map();
+      const allStopCoords = [];
+      activeRoutes.forEach(route => {
+        const color = routeColor(route.id);
+        const stops = route.stopSlugs.map(sl => state.places.find(p => p.slug === sl)).filter(Boolean);
+        stops.forEach((p, idx) => {
+          allStopCoords.push([p.lat, p.lng]);
+          const got = p.stamp && collectedSet.has(p.stamp.code);
+          const icon = createNumberedPinIcon(idx + 1, color, got);
+          const routeNumLabel = (state.lang === "bg" ? "Маршрут " : "Route ") + (route.id === "r2" ? "2" : "1") + " • #" + (idx + 1);
+          const marker = L.marker([p.lat, p.lng], { icon }).addTo(routesLeafletMap);
+          marker.bindPopup(renderCompactPopupHtml(p, routeNumLabel, color), { maxWidth: 230, autoPanPaddingTopLeft: [24, 56], autoPanPaddingBottomRight: [24, 24] });
+          routesMarkerBySlug.set(p.slug, { marker, routeId: route.id });
+        });
+      });
+
+      const legLayers = [];
+      // Render instant straight fallback lines first while OSRM legs load
+      activeRoutes.forEach(route => {
+        const color = routeColor(route.id);
+        const stops = route.stopSlugs.map(sl => state.places.find(p => p.slug === sl)).filter(Boolean);
+        for (let i = 0; i < stops.length - 1; i++) {
+          const isFocused = state.routesMapView === "both" || state.activeLegIdx === -1 || state.activeLegIdx === i;
+          const lyr = L.polyline([[stops[i].lat, stops[i].lng], [stops[i + 1].lat, stops[i + 1].lng]], {
+            color, weight: isFocused ? 4 : 2.5, opacity: isFocused ? 0.72 : 0.2, dashArray: "6 6",
+          }).addTo(routesLeafletMap);
+          legLayers.push(lyr);
+        }
+      });
+      if (allStopCoords.length >= 2) {
+        routesLeafletMap.fitBounds(L.latLngBounds(allStopCoords), { padding: [52, 52] });
+      }
+
+      const legsByRoute = await Promise.all(activeRoutes.map(r => ensureRouteLegs(r)));
+      if (!routesLeafletMap || routesLeafletMap._container !== mapRef || !document.body.contains(mapRef)) return;
+
+      legLayers.forEach(l => routesLeafletMap.removeLayer(l));
+      let focusCoords = null;
+
+      activeRoutes.forEach((route, rIdx) => {
+        const color = routeColor(route.id);
+        const legs = legsByRoute[rIdx] || [];
+        legs.forEach(leg => {
+          const isSelectedLeg = state.routesMapView !== "both" && state.activeLegIdx === leg.idx;
+          const isDimmed = state.routesMapView !== "both" && state.activeLegIdx !== -1 && state.activeLegIdx !== leg.idx;
+          const op = isDimmed ? 0.22 : 0.92;
+          const wt = isSelectedLeg ? 5.5 : isDimmed ? 3 : 4.2;
+          const dash = leg.isWalk ? "5 7" : null;
+          L.polyline(leg.coords, { color: leg.isWalk ? "#2B6249" : color, weight: wt, opacity: op, dashArray: dash }).addTo(routesLeafletMap);
+          if (!isDimmed) {
+            addDirectionArrow(routesLeafletMap, leg.coords, leg.isWalk ? "#2B6249" : color, 0.95);
+          }
+          if (isSelectedLeg) focusCoords = leg.coords;
+        });
+      });
+
+      if (focusCoords && focusCoords.length >= 2) {
+        routesLeafletMap.fitBounds(L.latLngBounds(focusCoords), { padding: [54, 54], maxZoom: 15 });
+      }
+
+      if (state.routesMapView !== "both" && state.activeLegIdx !== -1) {
+        const turnBox = document.getElementById("routes-turns-box");
+        const activeSingle = activeRoutes[0];
+        if (turnBox && activeSingle) turnBox.innerHTML = renderTurnsPanelHtml(activeSingle);
+      }
+    }
+
+    function renderRoutes() {
+      const t = TEXT[state.lang];
+      const collectedSet = new Set(getPassport().map(s => s.code));
+      const r1 = state.routes.find(r => r.id === "r1");
+      const r2 = state.routes.find(r => r.id === "r2");
+      const activeSingle = state.routesMapView === "both" ? null : state.routes.find(r => r.id === state.routesMapView) || r1;
+      const activeStops = activeSingle ? activeSingle.stopSlugs.map(sl => state.places.find(p => p.slug === sl)).filter(Boolean) : [];
+      const activeColor = activeSingle ? routeColor(activeSingle.id) : "#B31B2C";
+      const isBlue = activeSingle && activeSingle.id === "r2";
+
+      return \`
+        <h1 style="font-size:32px;">\${t.routesTitle}</h1>
+
+        <section class="card" style="padding:22px;margin-top:18px;">
+          <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;align-items:center;">
+            <div>
+              <h2 style="font-size:21px;">\${t.routeExplorerTitle}</h2>
+              <p style="margin:4px 0 0;color:var(--ink-muted);font-size:13px;">\${t.routeExplorerSub}</p>
+            </div>
+            <div class="route-tabs">
+              <button class="route-tab \${state.routesMapView === 'r1' ? 'active-r1' : ''}" onclick="state.routesMapView='r1';state.activeLegIdx=-1;render();">
+                <span class="route-dot" style="background:\${state.routesMapView === 'r1' ? '#FFF' : '#B31B2C'};"></span>\${t.route1Short}
+              </button>
+              <button class="route-tab \${state.routesMapView === 'r2' ? 'active-r2' : ''}" onclick="state.routesMapView='r2';state.activeLegIdx=-1;render();">
+                <span class="route-dot" style="background:\${state.routesMapView === 'r2' ? '#FFF' : '#1B4B8A'};"></span>\${t.route2Short}
+              </button>
+              <button class="route-tab \${state.routesMapView === 'both' ? 'active-dark' : ''}" onclick="state.routesMapView='both';state.activeLegIdx=-1;render();">
+                <span class="route-dot" style="background:#B31B2C;"></span><span class="route-dot" style="background:#1B4B8A;margin-left:-4px;"></span>\${t.bothRoutesTab}
+              </button>
+            </div>
+          </div>
+
+          <div class="map-grid" style="margin-top:16px;">
+            <div id="routes-leaflet-map" class="map-canvas"></div>
+            <aside class="card" style="padding:18px;display:flex;flex-direction:column;gap:12px;background:var(--bg-surface);">
+              \${state.routesMapView === 'both' ? \`
+                <div style="font-size:13.5px;color:var(--ink-muted);">\${t.bothRoutesInfo}</div>
+                \${[r1, r2].filter(Boolean).map(rt => {
+                  const clr = routeColor(rt.id);
+                  const stp = rt.stopSlugs.map(sl => state.places.find(p => p.slug === sl)).filter(Boolean);
+                  return \`
+                    <div style="padding:14px;border-radius:12px;border:1px solid var(--border);border-left:4px solid \${clr};background:var(--bg-limestone);display:flex;flex-direction:column;gap:8px;">
+                      <div style="font-weight:700;font-size:15px;">\${esc(tObj(rt,'nameBg','nameEn'))}</div>
+                      <div style="font-size:12px;color:var(--ink-muted);">\${t.modes[rt.mode] || rt.mode} • \${rt.distanceKm} \${t.kmUnit} • \${rt.durationMin} \${t.minUnit}</div>
+                      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                        <button class="chip" style="font-size:12px;padding:5px 11px;" onclick="state.routesMapView='\${rt.id}';state.activeLegIdx=-1;render();">\${t.showOnRouteMap}</button>
+                        <a class="chip" style="font-size:12px;padding:5px 11px;color:\${clr};" target="_blank" rel="noopener" href="\${buildRouteGoogleMapsUrl(stp)}">Google Maps ↗</a>
+                      </div>
+                    </div>
+                  \`;
+                }).join("")}
+              \` : activeSingle ? \`
+                <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                  <span class="pill \${isBlue ? 'pill-royal' : 'pill-rose'}">\${t.modes[activeSingle.mode] || activeSingle.mode}</span>
+                  <span class="pill pill-muted">\${activeSingle.distanceKm} \${t.kmUnit}</span>
+                  <span class="pill pill-muted">\${activeSingle.durationMin} \${t.minUnit}</span>
+                </div>
+                <h3 style="font-size:20px;">\${esc(tObj(activeSingle,'nameBg','nameEn'))}</h3>
+                <div style="font-size:12px;color:var(--ink-muted);">\${t.clickStopHint}</div>
+                <div class="leg-pills">
+                  <button class="leg-pill \${state.activeLegIdx === -1 ? (isBlue ? 'active-r2' : 'active-r1') : ''}" onclick="selectRouteLeg(-1)">\${t.fullRouteLabel}</button>
+                  \${[0,1,2,3].map(li => \`
+                    <button class="leg-pill \${state.activeLegIdx === li ? (isBlue ? 'active-r2' : 'active-r1') : ''}" onclick="selectRouteLeg(\${li})">\${li + 1}→\${li + 2}</button>
+                  \`).join("")}
+                </div>
+                \${state.activeLegIdx !== -1 ? \`
+                  <div id="routes-turns-box" style="display:flex;flex-direction:column;gap:10px;">
+                    \${renderTurnsPanelHtml(activeSingle)}
+                  </div>
+                \` : \`
+                  <div style="display:flex;flex-direction:column;gap:8px;">
+                    \${activeStops.map((p, idx) => \`
+                      <div class="route-stop-row" onclick="focusRouteStop('\${p.slug}')">
+                        <span class="route-stop-num" style="background:\${activeColor};">\${idx + 1}</span>
+                        <div style="flex:1;min-width:0;font-size:13px;font-weight:600;line-height:1.3;">\${esc(tObj(p,'nameBg','nameEn'))}</div>
+                        <button class="chip" style="padding:4px 10px;font-size:11px;flex-shrink:0;" onclick="event.stopPropagation();navigate('/places/\${p.slug}')">\${t.openStopPage}</button>
+                      </div>
+                    \`).join("")}
+                  </div>
+                \`}
+                <a class="btn btn-primary" style="margin-top:auto;" target="_blank" rel="noopener" href="\${buildRouteGoogleMapsUrl(activeStops)}">\${t.driveFullRoute} ↗</a>
+              \` : ""}
+            </aside>
+          </div>
+        </section>
+
+        \${activeSingle ? \`
+          <section class="card" style="padding:22px;margin-top:20px;display:flex;flex-direction:column;gap:12px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+              <h2 style="font-size:20px;">\${esc(tObj(activeSingle,'nameBg','nameEn'))}</h2>
+              <span class="pill pill-gold">\${activeStops.filter(p => p.stamp && collectedSet.has(p.stamp.code)).length} / \${activeStops.length}</span>
+            </div>
+            <p style="color:var(--ink-muted);font-size:14px;margin:0;">\${esc(tObj(activeSingle,'descBg','descEn'))}</p>
+            <div style="background:var(--gold-soft);padding:10px 14px;border-radius:10px;font-size:13px;"><strong>\${t.bestTime}:</strong> \${esc(tObj(activeSingle,'bestTimeBg','bestTimeEn'))}</div>
+          </section>
+        \` : \`
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px;margin-top:20px;">
+            \${state.routes.map(r => \`
+              <section class="card" style="padding:20px;display:flex;flex-direction:column;gap:10px;">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+                  <strong style="font-size:18px;">\${esc(tObj(r,'nameBg','nameEn'))}</strong>
+                  <span class="pill \${r.id === 'r2' ? 'pill-royal' : 'pill-rose'}">\${r.distanceKm} \${t.kmUnit} • \${r.durationMin} \${t.minUnit}</span>
+                </div>
+                <p style="color:var(--ink-muted);font-size:13.5px;margin:0;">\${esc(tObj(r,'descBg','descEn'))}</p>
+                <div style="background:var(--gold-soft);padding:8px 12px;border-radius:10px;font-size:12.5px;"><strong>\${t.bestTime}:</strong> \${esc(tObj(r,'bestTimeBg','bestTimeEn'))}</div>
+              </section>
+            \`).join("")}
+          </div>
+        \`}
+      \`;
+    }
+
+    function initDetailLeafletMap(place) {
+      const container = document.getElementById("detail-leaflet-map");
+      if (!container || !window.L || !place) return;
+      detailLeafletMap = L.map(container, {
+        center: [place.lat, place.lng],
+        zoom: 14,
+        minZoom: 11,
+        maxZoom: 17,
+      });
+      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        attribution: "&copy; OpenStreetMap contributors",
+        maxZoom: 18,
+      }).addTo(detailLeafletMap);
+      const color = kindPinColor(place.kind);
+      const icon = L.divIcon({
+        className: "k365-pin-wrap",
+        iconSize: [34, 34],
+        iconAnchor: [17, 17],
+        html: \`<div style="width:34px;height:34px;border-radius:999px;background:\${color};border:3px solid #FFF;box-shadow:0 3px 10px rgba(0,0,0,0.3);display:flex;align-items:center;justify-content:center;"><span style="width:8px;height:8px;border-radius:999px;background:#FFF;display:block;"></span></div>\`,
+      });
+      L.marker([place.lat, place.lng], { icon }).addTo(detailLeafletMap);
+    }
+
+    function renderPlaceDetail(slug, stampResult) {
+      const t = TEXT[state.lang];
+      const p = state.places.find(x => x.slug === slug);
+      if (!p) return \`<div class="card" style="padding:30px;">Place not found. <button class="btn btn-secondary" onclick="navigate('/')">\${t.back}</button></div>\`;
+      const passport = getPassport();
+      const got = p.stamp && passport.find(s => s.code === p.stamp.code);
+      const fb = p.fallbackImage || "/images/cover-museum.svg";
+      const hideVisitRequest = ["buzovgrad-megalith", "koprinka-dam", "tyulbeto-park", "shipka-memorial-church"].includes(p.slug);
+
+      let banner = "";
+      if (stampResult === "unlocked") banner = \`<div class="banner" style="background:var(--pine-soft);color:var(--pine);border:1px solid var(--pine);"><span>✓ \${t.stampUnlocked}</span><button class="btn btn-primary" onclick="navigate('/passport')">\${t.ctaPassport}</button></div>\`;
+      if (stampResult === "already") banner = \`<div class="banner" style="background:var(--pine-soft);color:var(--pine);border:1px solid var(--pine);"><span>✓ \${t.stampAlready}</span><button class="btn btn-primary" onclick="navigate('/passport')">\${t.ctaPassport}</button></div>\`;
+      if (stampResult === "invalid") banner = \`<div class="banner" style="background:var(--rose-soft);color:var(--rose);border:1px solid var(--rose);"><span>\${t.stampInvalid}</span></div>\`;
+
+      return \`
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px;">
+          <button class="btn btn-secondary" onclick="navigate('/')">← \${t.back}</button>
+          <button class="btn btn-secondary" onclick="navigate('/map')">\${t.nav.map}</button>
+          <button class="btn btn-secondary" onclick="navigate('/routes')">\${t.nav.routes}</button>
+        </div>
+        \${banner}
+        <article class="card">
+          <div class="detail-hero-stage">
+            <img class="detail-hero-backdrop" src="\${p.imageUrl}" alt="" aria-hidden="true" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src='\${fb}';" />
+            <img class="detail-hero-photo" src="\${p.imageUrl}" alt="\${esc(tObj(p,'nameBg','nameEn'))}" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src='\${fb}';" />
+            \${p.demoPhoto ? \`<span style="position:absolute;bottom:14px;left:16px;z-index:2;background:rgba(34,30,28,0.82);color:#FAF7F2;padding:5px 12px;border-radius:999px;font-size:12px;font-weight:600;">\${t.demoPhotoCaption}</span>\` : ""}
+          </div>
+          <div style="padding:28px;display:flex;flex-direction:column;gap:18px;">
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+              <span class="pill \${p.kind === 'event' ? 'pill-gold' : p.kind === 'producer' ? 'pill-royal' : 'pill-rose'}">\${t[p.kind]}</span>
+              <span class="pill pill-royal">\${t.region}</span>
+              \${p.eventDateRangeBg ? \`<span class="pill pill-gold">\${esc(tObj(p,'eventDateRangeBg','eventDateRangeEn'))}</span>\` : ""}
+            </div>
+            <h1 style="font-size:34px;">\${esc(tObj(p,'nameBg','nameEn'))}</h1>
+            <div style="background:var(--gold-soft);padding:16px 18px;border-radius:12px;border-left:4px solid var(--gold);">
+              <div style="font-weight:700;font-size:14px;">\${t.bestTime}</div>
+              <div style="font-size:14px;margin-top:4px;">\${esc(tObj(p,'bestTimeBg','bestTimeEn'))}</div>
+            </div>
+            <div>
+              <h2 style="font-size:20px;margin-bottom:8px;">\${t.aboutTitle}</h2>
+              <p style="font-size:16px;color:var(--ink-muted);margin:0;line-height:1.7;">\${esc(tObj(p,'fullDescBg','fullDescEn'))}</p>
+            </div>
+            \${p.roseFieldRules ? \`
+              <div style="background:var(--pine-soft);padding:16px 18px;border-radius:12px;border-left:4px solid var(--pine);">
+                <div style="font-weight:700;font-size:14px;color:var(--pine);">\${t.roseRulesTitle}</div>
+                <ul style="margin:8px 0 0;padding-left:18px;font-size:14px;color:var(--ink);display:flex;flex-direction:column;gap:4px;">
+                  \${t.roseRulesList.map(rule => \`<li>\${esc(rule)}</li>\`).join("")}
+                </ul>
+              </div>
+            \` : ""}
+            <div class="meta-grid-2" style="border-top:1px solid var(--border);padding-top:16px;">
+              <div><strong>\${t.hours}:</strong><div style="color:var(--ink-muted);font-size:14px;">\${esc(tObj(p,'workingHoursBg','workingHoursEn'))}</div></div>
+              <div><strong>\${t.address}:</strong><div style="color:var(--ink-muted);font-size:14px;">\${esc(tObj(p,'addressBg','addressEn'))}</div></div>
+              \${(p.phone || p.email || p.contactUrl) ? \`
+                <div>
+                  <strong>\${t.contactInfo}:</strong>
+                  <div style="color:var(--ink-muted);font-size:14px;display:flex;flex-direction:column;gap:3px;margin-top:2px;">
+                    \${p.phone ? \`<span>\${t.phone}: <a href="tel:\${esc(p.phone.replace(/[^+0-9]/g,''))}" style="color:var(--royal);font-weight:600;">\${esc(p.phone)}</a></span>\` : ""}
+                    \${p.email ? \`<span>\${t.email}: <a href="mailto:\${esc(p.email)}" style="color:var(--royal);font-weight:600;">\${esc(p.email)}</a></span>\` : ""}
+                    \${p.contactUrl ? \`<a target="_blank" rel="noopener" href="\${esc(p.contactUrl)}" style="color:var(--rose);font-weight:600;">\${t.officialBookingLink} ↗</a>\` : ""}
+                  </div>
+                </div>
+              \` : ""}
+              \${p.bookingNoteBg ? \`
+                <div><strong>\${t.bookingInfo}:</strong><div style="color:var(--ink-muted);font-size:14px;">\${esc(tObj(p,'bookingNoteBg','bookingNoteEn'))}</div></div>
+              \` : ""}
+            </div>
+            <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;border-top:1px solid var(--border);padding-top:16px;">
+              <a class="btn btn-primary" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=\${p.lat},\${p.lng}">\${t.directions}</a>
+              \${p.stamp ? \`<span class="pill \${got ? "pill-pine" : "pill-muted"}">\${got ? "✓ " + tObj(p.stamp,'titleBg','titleEn') : t.stampLockedHint}</span>\` : ""}
+            </div>
+          </div>
+        </article>
+        \${!hideVisitRequest ? \`
+          <section class="card" style="margin-top:20px;padding:24px;">
+            <h2 style="font-size:20px;margin-bottom:6px;">\${t.visitRequestTitle}</h2>
+            <p style="font-size:13px;color:var(--ink-muted);margin:0 0 14px;">\${t.visitRequestNote}</p>
+            <form onsubmit="submitVisitRequest(event, '\${p.slug}')" class="form-grid-2">
+              <div>
+                <label class="field-label" for="vr-name">\${t.visitorName}</label>
+                <input class="input" style="width:100%;" id="vr-name" placeholder="\${t.visitorName}" required />
+              </div>
+              <div>
+                <label class="field-label" for="vr-contact">\${t.visitorContact}</label>
+                <input class="input" style="width:100%;" id="vr-contact" placeholder="\${t.visitorContact}" required />
+              </div>
+              <div>
+                <label class="field-label" for="vr-date">\${t.preferredDate}</label>
+                <input class="input" style="width:100%;" id="vr-date" type="date" required />
+              </div>
+              <div>
+                <label class="field-label" for="vr-size">\${t.groupSize}</label>
+                <input class="input" style="width:100%;" id="vr-size" type="number" min="1" max="120" value="4" required />
+              </div>
+              <div style="grid-column:1/-1;">
+                <label class="field-label" for="vr-note">\${t.visitNote}</label>
+                <textarea class="input" id="vr-note" rows="2" style="width:100%;resize:vertical;" placeholder="\${t.visitNote}"></textarea>
+              </div>
+              <div style="grid-column:1/-1;display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+                <button class="btn btn-primary" type="submit">\${t.sendRequest}</button>
+                <div id="vr-feedback" style="font-size:13px;font-weight:600;"></div>
+              </div>
+            </form>
+          </section>
+        \` : ""}
+        <section class="card" style="margin-top:20px;padding:20px;">
+          <h2 style="font-size:20px;margin-bottom:12px;">\${t.locationOnMap}</h2>
+          <div id="detail-leaflet-map" style="height:280px;width:100%;border-radius:12px;border:1px solid var(--border);overflow:hidden;"></div>
+        </section>
+      \`;
+    }
+
+    function renderPassport() {
+      const t = TEXT[state.lang];
+      const passport = getPassport();
+      const collectedMap = new Map(passport.map(s => [s.code, s]));
+      const stampable = state.places.filter(p => p.stamp);
+      const count = stampable.filter(p => collectedMap.has(p.stamp.code)).length;
+      const pct = stampable.length ? Math.round((count / stampable.length) * 100) : 0;
+      const rankTitle = getRankTitle(count);
+      const visible = stampable.filter(p => {
+        const got = collectedMap.has(p.stamp.code);
+        if (state.passportFilter === "collected") return got;
+        if (state.passportFilter === "remaining") return !got;
+        return true;
+      });
+
+      const sealSvg = (got) => got
+        ? '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#2E5A44" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>'
+        : '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#665E57" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>';
+
+      return \`
+        <section class="card" style="padding:26px;">
+          <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:14px;align-items:center;">
+            <div>
+              <h1 style="font-size:30px;">\${t.passportTitle}</h1>
+              <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:8px;">
+                <span class="pill pill-gold">\${t.rankLabel}: \${rankTitle}</span>
+                <span style="color:var(--ink-muted);font-size:14px;font-weight:600;">\${count} / \${stampable.length} (\${pct}%)</span>
+              </div>
+            </div>
+          </div>
+          <div class="progress-track" style="margin-top:16px;"><div class="progress-fill" style="width:\${pct}%;"></div></div>
+          <details style="margin-top:14px;">
+            <summary style="cursor:pointer;font-size:13px;font-weight:600;color:var(--ink-muted);">\${t.qrToolsSummary}</summary>
+            <div style="margin-top:12px;display:flex;flex-direction:column;gap:10px;">
+              <form style="display:flex;gap:8px;flex-wrap:wrap;" onsubmit="event.preventDefault();const v=this.qr.value.trim();if(v){const u=v.startsWith('http')?new URL(v).pathname+new URL(v).search:v;navigate(u);}">
+                <input class="input" name="qr" style="flex:1;min-width:220px;" placeholder="\${t.pasteQr}" />
+                <button class="btn btn-primary" type="submit">\${t.testBtn}</button>
+              </form>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button class="btn btn-secondary" onclick="navigate('/admin')">\${t.adminDemoBtn}</button>
+                <button class="btn btn-secondary" onclick="localStorage.removeItem(PASSPORT_KEY);render();">\${t.resetPassport}</button>
+              </div>
+            </div>
+          </details>
+        </section>
+
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:18px;">
+          \${["all","collected","remaining"].map(f => {
+            const lbl = f === "all" ? t.filterAll : f === "collected" ? t.filterCollected : t.filterRemaining;
+            return \`<button class="chip \${state.passportFilter === f ? "active" : ""}" onclick="state.passportFilter='\${f}';render();">\${lbl}</button>\`;
+          }).join("")}
+        </div>
+
+        <section class="grid">
+          \${visible.map(p => {
+            const rec = collectedMap.get(p.stamp.code);
+            return \`
+              <div class="card" style="padding:20px;cursor:pointer;display:flex;flex-direction:column;border-style:\${rec?'solid':'dashed'};border-color:\${rec?'#B68328':'var(--border)'};opacity:\${rec?'1':'0.85'};" onclick="navigate('/places/\${p.slug}')">
+                <div style="display:flex;justify-content:space-between;align-items:center;">
+                  <div style="width:42px;height:42px;border-radius:999px;display:flex;align-items:center;justify-content:center;background:\${rec?'var(--pine-soft)':'var(--bg-muted)'};border:1.5px solid \${rec?'var(--pine)':'var(--border)'};">
+                    \${sealSvg(Boolean(rec))}
+                  </div>
+                  <span class="pill \${rec?'pill-pine':'pill-muted'}">\${rec ? t.collectedStatus : t.lockedStatus}</span>
+                </div>
+                <h3 style="margin-top:14px;font-size:19px;">\${esc(tObj(p.stamp,'titleBg','titleEn'))}</h3>
+                <p style="font-size:13px;color:var(--ink-muted);margin:6px 0 0;">\${esc(tObj(p,'nameBg','nameEn'))}</p>
+                <div style="margin-top:auto;padding-top:12px;display:flex;justify-content:space-between;font-size:12px;color:var(--ink-muted);">
+                  <span style="font-weight:600;color:var(--rose);">\${t.viewPlace} →</span>
+                  <span>\${p.stamp.code}</span>
+                </div>
+              </div>
+            \`;
+          }).join("")}
+        </section>
+      \`;
+    }
+
+    async function renderAdmin() {
+      if (!state.adminAuthenticated) {
+        return \`
+          <section class="card" style="max-width:420px;margin:40px auto;padding:28px;">
+            <h1 style="font-size:26px;">Admin Login</h1>
+            <p style="font-size:13px;color:var(--ink-muted);">Default: admin@kazanlak365.bg / Kazanlak365!</p>
+            <form id="login-form" style="display:flex;flex-direction:column;gap:12px;margin-top:16px;" onsubmit="submitLogin(event)">
+              <input class="input" type="email" id="adm-email" value="admin@kazanlak365.bg" required />
+              <input class="input" type="password" id="adm-pass" value="Kazanlak365!" required />
+              <div id="adm-err" style="color:var(--rose);font-size:13px;"></div>
+              <button class="btn btn-primary" type="submit">Sign In</button>
+            </form>
+          </section>
+        \`;
+      }
+
+      const [qrRes, reqRes] = await Promise.all([
+        fetch("/api/admin/qr"),
+        fetch("/api/admin/visit-requests"),
+      ]);
+      const qrData = await qrRes.json();
+      const reqData = await reqRes.json();
+      const visitReqs = Array.isArray(reqData.items) ? reqData.items : [];
+
+      return \`
+        <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;align-items:center;">
+          <div>
+            <h1 style="font-size:30px;">Admin Portal & QR Studio</h1>
+            <p style="margin:4px 0 0;color:var(--ink-muted);font-size:14px;">Click <strong>Demo Scan</strong> on any card to test scanning that QR code and collecting its stamp.</p>
+          </div>
+          <button class="btn btn-secondary" onclick="logoutAdmin()">Logout</button>
+        </div>
+
+        <section class="card" style="padding:22px;margin-top:20px;">
+          <h2 style="font-size:20px;margin-bottom:12px;">Visit Requests / Заявки за посещение (\${visitReqs.length})</h2>
+          \${visitReqs.length === 0 ? '<p style="font-size:13px;color:var(--ink-muted);margin:0;">No visit requests yet.</p>' : \`
+            <div style="display:flex;flex-direction:column;gap:8px;">
+              \${visitReqs.map(vr => \`
+                <div style="padding:10px 12px;border:1px solid var(--border);border-radius:10px;font-size:13px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;">
+                  <div><strong>\${esc(vr.placeName)}</strong> — \${esc(vr.visitorName)} (\${esc(vr.contact)})</div>
+                  <div style="color:var(--ink-muted);">\${esc(vr.preferredDate)} • \${esc(vr.groupSize)} pax \${vr.note ? '• ' + esc(vr.note) : ''}</div>
+                </div>
+              \`).join("")}
+            </div>
+          \`}
+        </section>
+
+        <section class="card" style="padding:22px;margin-top:20px;">
+          <h2 style="font-size:20px;margin-bottom:12px;">Add New Kazanlak Landmark / Producer / Event</h2>
+          <form onsubmit="createPlace(event)" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;">
+            <input class="input" id="np-slug" placeholder="slug (e.g. rose-garden-shipka)" required />
+            <select class="input" id="np-kind"><option value="landmark">Landmark</option><option value="event">Event</option><option value="producer">Producer</option></select>
+            <input class="input" id="np-nameBg" placeholder="Име (BG)" required />
+            <input class="input" id="np-nameEn" placeholder="Name (EN)" required />
+            <input class="input" id="np-bestBg" placeholder="Най-добро време (BG)" required />
+            <input class="input" id="np-bestEn" placeholder="Best time (EN)" required />
+            <input class="input" id="np-lat" type="number" step="0.0001" value="42.6210" required />
+            <input class="input" id="np-lng" type="number" step="0.0001" value="25.3940" required />
+            <button class="btn btn-primary" type="submit">Add to Kazanlak 365</button>
+          </form>
+          <div id="np-err" style="color:var(--rose);font-size:13px;margin-top:8px;"></div>
+        </section>
+
+        <section class="admin-grid" style="margin-top:20px;">
+          \${qrData.items.map(item => \`
+            <div class="card" style="padding:16px;display:flex;flex-direction:column;gap:10px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <span class="pill pill-rose">\${item.code}</span>
+                <span style="font-size:12px;color:var(--ink-muted);">\${item.scanCount} scans</span>
+              </div>
+              <strong style="font-size:15px;">\${esc(item.nameBg)}</strong>
+              <div class="qr-preview">\${esc(item.scanPath)}</div>
+              <div style="display:flex;gap:8px;">
+                <button class="btn btn-primary" style="flex:1;padding:8px 12px;font-size:13px;" onclick="navigate('\${item.scanPath}')">Demo Scan</button>
+                <button class="btn btn-secondary" style="padding:8px 12px;font-size:13px;" onclick="navigator.clipboard.writeText(location.origin + '\${item.scanPath}');this.textContent='Copied';setTimeout(()=>this.textContent='Copy',1500);">Copy</button>
+                \${item.placeId.startsWith('p_') ? \`<button class="btn btn-secondary" style="padding:8px 10px;font-size:12px;color:var(--rose);" onclick="deletePlace('\${item.placeId}')">Delete</button>\` : ""}
+              </div>
+            </div>
+          \`).join("")}
+        </section>
+      \`;
+    }
+
+    async function submitVisitRequest(e, placeSlug) {
+      e.preventDefault();
+      const t = TEXT[state.lang];
+      const fb = document.getElementById("vr-feedback");
+      const res = await fetch("/api/visit-requests", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          placeSlug,
+          visitorName: document.getElementById("vr-name").value.trim(),
+          contact: document.getElementById("vr-contact").value.trim(),
+          preferredDate: document.getElementById("vr-date").value,
+          groupSize: Number(document.getElementById("vr-size").value || 1),
+          note: document.getElementById("vr-note").value.trim(),
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        if (fb) { fb.style.color = "var(--rose)"; fb.textContent = data.error || "Error"; }
+        return;
+      }
+      if (fb) { fb.style.color = "var(--pine)"; fb.textContent = "✓ " + t.requestSent; }
+      e.target.reset();
+    }
+
+    async function deletePlace(id) {
+      const res = await fetch("/api/admin/places/" + encodeURIComponent(id), { method: "DELETE" });
+      if (res.ok) {
+        await loadState();
+        render();
+      }
+    }
+
+    async function submitLogin(e) {
+      e.preventDefault();
+      const res = await fetch("/api/admin/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: document.getElementById("adm-email").value, password: document.getElementById("adm-pass").value })
+      });
+      if (!res.ok) {
+        document.getElementById("adm-err").textContent = "Invalid login";
+        return;
+      }
+      await loadState();
+      render();
+    }
+
+    async function logoutAdmin() {
+      await fetch("/api/admin/logout", { method: "POST" });
+      await loadState();
+      render();
+    }
+
+    async function createPlace(e) {
+      e.preventDefault();
+      const res = await fetch("/api/admin/places", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          slug: document.getElementById("np-slug").value,
+          kind: document.getElementById("np-kind").value,
+          nameBg: document.getElementById("np-nameBg").value,
+          nameEn: document.getElementById("np-nameEn").value,
+          bestTimeBg: document.getElementById("np-bestBg").value,
+          bestTimeEn: document.getElementById("np-bestEn").value,
+          lat: Number(document.getElementById("np-lat").value),
+          lng: Number(document.getElementById("np-lng").value),
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        document.getElementById("np-err").textContent = data.error || "Error";
+        return;
+      }
+      await loadState();
+      render();
+    }
+
+    let lastStampStatus = null;
+    async function handleRoute() {
+      const url = new URL(location.href);
+      const pathname = url.pathname;
+      const stampToken = url.searchParams.get("stamp");
+      lastStampStatus = null;
+
+      if (pathname.startsWith("/places/") && stampToken) {
+        const slug = pathname.replace("/places/", "");
+        const res = await fetch("/api/stamps/verify", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ slug, token: stampToken })
+        });
+        const data = await res.json();
+        if (res.ok && data.valid) {
+          const saved = saveStamp({ ...data.stamp, collectedAt: new Date().toISOString() });
+          lastStampStatus = saved.already ? "already" : "unlocked";
+          await loadState();
+        } else {
+          lastStampStatus = "invalid";
+        }
+      }
+      await render();
+    }
+
+    async function render() {
+      destroyMaps();
+      const pathname = location.pathname;
+      renderNav(pathname);
+      const root = document.getElementById("app");
+      if (pathname === "/map") {
+        root.innerHTML = renderMap();
+        requestAnimationFrame(() => initMainLeafletMap());
+      } else if (pathname === "/routes") {
+        root.innerHTML = renderRoutes();
+        requestAnimationFrame(() => initRoutesLeafletMap());
+      } else if (pathname === "/passport") {
+        root.innerHTML = renderPassport();
+      } else if (pathname.startsWith("/places/")) {
+        const slug = pathname.replace("/places/", "");
+        root.innerHTML = renderPlaceDetail(slug, lastStampStatus);
+        const placeObj = state.places.find(x => x.slug === slug);
+        requestAnimationFrame(() => initDetailLeafletMap(placeObj));
+      } else if (pathname.startsWith("/admin")) {
+        root.innerHTML = await renderAdmin();
+      } else {
+        root.innerHTML = renderDiscover();
+      }
+    }
+
+    loadState().then(() => handleRoute());
+  </script>
+</body>
+</html>`;
+
+const server = http.createServer(async (req, res) => {
+  try {
+    const reqUrl = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
+    const pathname = reqUrl.pathname;
+
+    if (pathname.startsWith("/images/")) {
+      const filePath = path.join(ROOT, "public", pathname);
+      if (fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
+        res.writeHead(200, { "Content-Type": "image/svg+xml; charset=utf-8" });
+        fs.createReadStream(filePath).pipe(res);
+        return;
+      }
+      res.writeHead(404);
+      res.end("Not found");
+      return;
+    }
+
+    const store = loadStore();
+
+    if (pathname === "/api/health" && req.method === "GET") {
+      return sendJson(res, 200, {
+        ok: true,
+        mode: "standalone-demo",
+        region: "Kazanlak Municipality",
+        counts: {
+          landmarks: store.places.filter((p) => p.kind === "landmark").length,
+          events: store.places.filter((p) => p.kind === "event").length,
+          producers: store.places.filter((p) => p.kind === "producer").length,
+          routes: store.routes.length,
+        },
+      });
+    }
+
+    if (pathname === "/api/demo/state" && req.method === "GET") {
+      return sendJson(res, 200, {
+        places: store.places.map(sanitizePlace),
+        routes: store.routes,
+        adminAuthenticated: Boolean(parseSession(req)),
+      });
+    }
+
+    if (pathname === "/api/stamps/verify" && req.method === "POST") {
+      const body = await readJsonBody(req);
+      const place = store.places.find((p) => p.slug === body.slug);
+      if (!place || !place.stamp) {
+        return sendJson(res, 404, { valid: false, error: "Stamp not found" });
+      }
+      if (!verifyStampToken(place.stamp.code, place.stamp.secret, body.token)) {
+        return sendJson(res, 400, { valid: false, error: "Invalid QR token" });
+      }
+      place.stamp.scanCount += 1;
+      saveStore(store);
+      return sendJson(res, 200, {
+        valid: true,
+        stamp: {
+          code: place.stamp.code,
+          placeSlug: place.slug,
+          titleBg: place.stamp.titleBg,
+          titleEn: place.stamp.titleEn,
+          group: place.stamp.group,
+        },
+      });
+    }
+
+    if (pathname === "/api/visit-requests" && req.method === "POST") {
+      const b = await readJsonBody(req);
+      const place = store.places.find((p) => p.slug === b.placeSlug);
+      if (!place) return sendJson(res, 404, { error: "Place not found" });
+      if (!b.visitorName || !b.contact || !b.preferredDate) {
+        return sendJson(res, 400, { error: "Name, contact, and preferred date are required" });
+      }
+      const entry = {
+        id: `vr_${Date.now()}`,
+        placeSlug: place.slug,
+        placeName: place.nameBg,
+        visitorName: String(b.visitorName).slice(0, 120),
+        contact: String(b.contact).slice(0, 120),
+        preferredDate: String(b.preferredDate).slice(0, 30),
+        groupSize: Math.max(1, Math.min(200, Number(b.groupSize) || 1)),
+        note: String(b.note || "").slice(0, 400),
+        createdAt: new Date().toISOString(),
+      };
+      store.visitRequests = [entry, ...(store.visitRequests || [])];
+      saveStore(store);
+      return sendJson(res, 201, { ok: true, request: entry });
+    }
+
+    if (pathname === "/api/admin/visit-requests" && req.method === "GET") {
+      if (!parseSession(req)) return sendJson(res, 401, { error: "Unauthorized" });
+      return sendJson(res, 200, { items: store.visitRequests || [] });
+    }
+
+    if (pathname === "/api/admin/login" && req.method === "POST") {
+      const body = await readJsonBody(req);
+      if (
+        String(body.email || "").toLowerCase() === ADMIN_EMAIL &&
+        body.password === ADMIN_PASSWORD
+      ) {
+        const cookie = `k365_demo_admin=${signSession(ADMIN_EMAIL)}; HttpOnly; Path=/; SameSite=Lax`;
+        return sendJson(res, 200, { ok: true }, { "Set-Cookie": cookie });
+      }
+      return sendJson(res, 401, { error: "Invalid credentials" });
+    }
+
+    if (pathname === "/api/admin/logout" && req.method === "POST") {
+      return sendJson(
+        res,
+        200,
+        { ok: true },
+        { "Set-Cookie": "k365_demo_admin=; HttpOnly; Path=/; Max-Age=0" }
+      );
+    }
+
+    if (pathname === "/api/admin/qr" && req.method === "GET") {
+      if (!parseSession(req)) return sendJson(res, 401, { error: "Unauthorized" });
+      const items = store.places
+        .filter((p) => p.stamp)
+        .map((p) => {
+          const token = createStampToken(p.stamp.code, p.stamp.secret);
+          return {
+            placeId: p.id,
+            slug: p.slug,
+            nameBg: p.nameBg,
+            code: p.stamp.code,
+            scanCount: p.stamp.scanCount,
+            scanPath: `/places/${encodeURIComponent(p.slug)}?stamp=${encodeURIComponent(token)}`,
+          };
+        });
+      return sendJson(res, 200, { items });
+    }
+
+    if (pathname === "/api/admin/places" && req.method === "POST") {
+      if (!parseSession(req)) return sendJson(res, 401, { error: "Unauthorized" });
+      const b = await readJsonBody(req);
+      const lat = Number(b.lat);
+      const lng = Number(b.lng);
+      if (!isInsideKazanlak(lat, lng)) {
+        return sendJson(res, 400, {
+          error: `Coordinates must be inside Kazanlak Municipality (${BOUNDS.south}..${BOUNDS.north} N, ${BOUNDS.west}..${BOUNDS.east} E).`,
+        });
+      }
+      const slug = String(b.slug || "")
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9-]+/g, "-");
+      if (!slug || store.places.some((p) => p.slug === slug)) {
+        return sendJson(res, 400, { error: "Unique slug is required" });
+      }
+      const code = `KZ-${slug.slice(0, 6).toUpperCase()}-${Math.floor(100 + Math.random() * 899)}`;
+      const newPlace = {
+        id: `p_${Date.now()}`,
+        slug,
+        kind: b.kind || "landmark",
+        nameBg: b.nameBg,
+        nameEn: b.nameEn,
+        shortDescBg: b.nameBg,
+        shortDescEn: b.nameEn,
+        fullDescBg: b.nameBg,
+        fullDescEn: b.nameEn,
+        bestTimeBg: b.bestTimeBg,
+        bestTimeEn: b.bestTimeEn,
+        bestSeasons: ["year_round"],
+        eventDateRangeBg: null,
+        eventDateRangeEn: null,
+        lat,
+        lng,
+        addressBg: "Община Казанлък",
+        addressEn: "Kazanlak Municipality",
+        workingHoursBg: "09:00 – 17:30",
+        workingHoursEn: "09:00 – 17:30",
+        imageUrl:
+          b.kind === "producer"
+            ? "/images/cover-producer.svg"
+            : b.kind === "event"
+            ? "/images/cover-event.svg"
+            : "/images/cover-museum.svg",
+        stamp: {
+          code,
+          secret: crypto.randomBytes(12).toString("hex"),
+          titleBg: b.nameBg,
+          titleEn: b.nameEn,
+          group: b.kind === "producer" ? "producers" : b.kind === "event" ? "events" : "culture",
+          scanCount: 0,
+        },
+      };
+      store.places.push(newPlace);
+      saveStore(store);
+      return sendJson(res, 201, { place: sanitizePlace(newPlace) });
+    }
+
+    if (pathname.startsWith("/api/admin/places/") && req.method === "DELETE") {
+      if (!parseSession(req)) return sendJson(res, 401, { error: "Unauthorized" });
+      const id = decodeURIComponent(pathname.replace("/api/admin/places/", ""));
+      const before = store.places.length;
+      store.places = store.places.filter((p) => p.id !== id);
+      if (store.places.length === before) {
+        return sendJson(res, 404, { error: "Place not found" });
+      }
+      saveStore(store);
+      return sendJson(res, 200, { ok: true });
+    }
+
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+    res.end(APP_HTML);
+  } catch (err) {
+    console.error(err);
+    sendJson(res, 500, { error: "Internal server error" });
+  }
+});
+
+server.listen(PORT, HOST, () => {
+  console.log(`Kazanlak 365 server running at http://${HOST}:${PORT}`);
+});

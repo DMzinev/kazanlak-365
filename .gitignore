@@ -4,6 +4,8 @@ out/
 dist/
 *.db
 *.db-journal
+demo-data.json
+kazanlak-365-demo.webm
 .env
 .env.local
 .DS_Store

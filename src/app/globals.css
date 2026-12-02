@@ -8,18 +8,21 @@
 :root {
   --bg-limestone: #faf7f2;
   --bg-surface: #ffffff;
-  --bg-muted: #f2ece2;
-  --ink-primary: #1f1b18;
-  --ink-muted: #5f564f;
-  --accent-rose: #9e2a45;
-  --accent-rose-soft: #f7e6ea;
-  --accent-gold: #b68328;
-  --accent-gold-soft: #f7efe0;
-  --accent-pine: #2e5a44;
-  --accent-pine-soft: #e5efe9;
+  --bg-muted: #f3ede3;
+  --ink-primary: #221e1c;
+  --ink-muted: #625a53;
+  /* Official Kazanlak Municipality heraldic accents on warm light canvas */
+  --accent-rose: #b31b2c;
+  --accent-rose-soft: #fceaed;
+  --accent-royal: #1b4b8a;
+  --accent-royal-soft: #eaf1fb;
+  --accent-gold: #c69214;
+  --accent-gold-soft: #fbf4e1;
+  --accent-pine: #2b6249;
+  --accent-pine-soft: #e6f2ec;
   --border-stone: #e5ddd0;
-  --font-display: "Lora", Georgia, serif;
-  --font-sans: "Manrope", system-ui, -apple-system, sans-serif;
+  --font-display: "Manrope", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  --font-sans: "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
 }
 
 html,

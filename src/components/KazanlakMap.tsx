@@ -18,9 +18,9 @@ interface KazanlakMapProps {
 }
 
 function getPinColor(kind: string): string {
-  if (kind === "event") return "#B68328";
-  if (kind === "producer") return "#2E5A44";
-  return "#9E2A45";
+  if (kind === "event") return "#C69214";
+  if (kind === "producer") return "#1B4B8A";
+  return "#B31B2C";
 }
 
 function createPinIcon(
@@ -30,7 +30,7 @@ function createPinIcon(
   stopNumber?: number
 ): L.DivIcon {
   const size = isSelected ? 38 : 32;
-  const ring = isCollected ? "#B68328" : "#FAF7F2";
+  const ring = isCollected ? "#C69214" : "#FAF7F2";
   const label =
     typeof stopNumber === "number"
       ? `<span style="font-size:12px;font-weight:700;color:#FAF7F2;">${stopNumber}</span>`

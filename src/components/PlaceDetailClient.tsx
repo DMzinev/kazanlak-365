@@ -165,13 +165,29 @@ export function PlaceDetailClient({
         </div>
       )}
 
-      {/* Header & Cover */}
+      {/* Header & Cover (Full uncropped photo stage) */}
       <header className="space-y-4">
-        <div className="aspect-[16/9] w-full overflow-hidden rounded-card border border-border bg-muted">
+        <div className="relative flex min-h-[300px] max-h-[480px] w-full items-center justify-center overflow-hidden rounded-card border border-border bg-muted p-4">
+          <img
+            src={place.imageUrl}
+            alt=""
+            aria-hidden="true"
+            referrerPolicy="no-referrer"
+            onError={(e) => {
+              e.currentTarget.onerror = null;
+              e.currentTarget.src = "/images/cover-museum.svg";
+            }}
+            className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover opacity-40 blur-xl"
+          />
           <img
             src={place.imageUrl}
             alt={name}
-            className="h-full w-full object-cover"
+            referrerPolicy="no-referrer"
+            onError={(e) => {
+              e.currentTarget.onerror = null;
+              e.currentTarget.src = "/images/cover-museum.svg";
+            }}
+            className="relative z-10 max-h-[440px] w-auto max-w-full rounded-xl object-contain shadow-lg"
           />
         </div>
 

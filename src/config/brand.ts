@@ -25,10 +25,10 @@ export const BRAND_CONFIG = {
   // Strictly scoped to Kazanlak Municipality
   regionNameBg: "Община Казанлък",
   regionNameEn: "Kazanlak Municipality",
-  kazanlakCenter: [42.6194, 25.393] as [number, number],
+  kazanlakCenter: [42.66, 25.37] as [number, number],
   kazanlakBounds: [
-    [42.5, 25.12],
-    [42.82, 25.62],
+    [42.48, 25.08],
+    [42.88, 25.66],
   ] as [[number, number], [number, number]],
 
   collectorRanks: [

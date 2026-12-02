@@ -18,6 +18,10 @@ const config: Config = {
           DEFAULT: "var(--accent-rose)",
           soft: "var(--accent-rose-soft)",
         },
+        royal: {
+          DEFAULT: "var(--accent-royal)",
+          soft: "var(--accent-royal-soft)",
+        },
         gold: {
           DEFAULT: "var(--accent-gold)",
           soft: "var(--accent-gold-soft)",
@@ -29,8 +33,8 @@ const config: Config = {
         border: "var(--border-stone)",
       },
       fontFamily: {
-        display: ["var(--font-display)", "Georgia", "serif"],
-        sans: ["var(--font-sans)", "system-ui", "sans-serif"],
+        display: ["var(--font-display)", "Segoe UI", "system-ui", "sans-serif"],
+        sans: ["var(--font-sans)", "Segoe UI", "system-ui", "sans-serif"],
       },
       borderRadius: {
         card: "16px",

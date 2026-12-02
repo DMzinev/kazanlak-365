@@ -3,14 +3,12 @@ services:
     name: kazanlak-365
     runtime: node
     plan: free
-    buildCommand: npm install --include=dev && npm run render:build
-    startCommand: npx next start -H 0.0.0.0 -p $PORT
+    buildCommand: node --check demo-server.mjs
+    startCommand: node demo-server.mjs
     healthCheckPath: /api/health
     envVars:
       - key: NODE_VERSION
         value: "22.14.0"
-      - key: DATABASE_URL
-        sync: false
       - key: ADMIN_SESSION_SECRET
         generateValue: true
       - key: STAMP_HMAC_SECRET
@@ -19,5 +17,3 @@ services:
         value: admin@kazanlak365.bg
       - key: ADMIN_PASSWORD
         value: Kazanlak365!
-      - key: NEXT_PUBLIC_APP_URL
-        sync: false

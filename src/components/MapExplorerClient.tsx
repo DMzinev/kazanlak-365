@@ -131,6 +131,11 @@ export function MapExplorerClient({ places, routes }: MapExplorerClientProps) {
                 <img
                   src={selectedPlace.imageUrl}
                   alt={lang === "bg" ? selectedPlace.nameBg : selectedPlace.nameEn}
+                  referrerPolicy="no-referrer"
+                  onError={(e) => {
+                    e.currentTarget.onerror = null;
+                    e.currentTarget.src = "/images/cover-museum.svg";
+                  }}
                   className="h-full w-full object-cover"
                 />
               </div>

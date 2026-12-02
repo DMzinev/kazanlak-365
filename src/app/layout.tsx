@@ -1,18 +1,18 @@
 import type { Metadata, Viewport } from "next";
-import { Lora, Manrope } from "next/font/google";
+import { Inter, Manrope } from "next/font/google";
 import "./globals.css";
 import { LanguageProvider } from "@/components/LanguageProvider";
 import { Navbar } from "@/components/Navbar";
 import { MobileBottomNav } from "@/components/MobileBottomNav";
 import { Footer } from "@/components/Footer";
 
-const lora = Lora({
+const manropeDisplay = Manrope({
   subsets: ["latin", "cyrillic"],
   variable: "--font-display",
   weight: ["500", "600", "700"],
 });
 
-const manrope = Manrope({
+const interSans = Inter({
   subsets: ["latin", "cyrillic"],
   variable: "--font-sans",
   weight: ["400", "500", "600", "700"],
@@ -37,7 +37,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="bg" className={`${lora.variable} ${manrope.variable}`}>
+    <html lang="bg" className={`${manropeDisplay.variable} ${interSans.variable}`}>
       <body className="min-h-screen bg-limestone text-ink antialiased">
         <LanguageProvider>
           <Navbar />

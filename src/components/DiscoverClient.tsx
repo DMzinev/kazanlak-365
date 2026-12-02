@@ -242,6 +242,12 @@ export function DiscoverClient({ places }: DiscoverClientProps) {
                   <img
                     src={place.imageUrl}
                     alt={name}
+                    loading="lazy"
+                    referrerPolicy="no-referrer"
+                    onError={(e) => {
+                      e.currentTarget.onerror = null;
+                      e.currentTarget.src = "/images/cover-museum.svg";
+                    }}
                     className="h-full w-full object-cover"
                   />
                   <span
