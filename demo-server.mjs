@@ -39,6 +39,11 @@ function getClientIp(req) {
 
 function checkRateLimit(ip, bucket, maxCount, windowMs) {
   const now = Date.now();
+  if (RATE_BUCKETS.size > 2000) {
+    for (const [k, v] of RATE_BUCKETS.entries()) {
+      if (now > v.resetAt) RATE_BUCKETS.delete(k);
+    }
+  }
   const key = `${bucket}:${ip}`;
   const entry = RATE_BUCKETS.get(key);
   if (!entry || now > entry.resetAt) {
@@ -1171,15 +1176,30 @@ function sanitizePlace(p) {
 function readJsonBody(req) {
   return new Promise((resolve, reject) => {
     let raw = "";
+    let done = false;
     req.on("data", (chunk) => {
+      if (done) return;
       raw += chunk;
-      if (raw.length > 1024 * 1024) reject(new Error("Body too large"));
+      if (raw.length > 1024 * 1024) {
+        done = true;
+        const err = new Error("Body too large");
+        err.statusCode = 413;
+        req.destroy();
+        reject(err);
+      }
+    });
+    req.on("error", (err) => {
+      if (!done) { done = true; reject(err); }
     });
     req.on("end", () => {
+      if (done) return;
+      done = true;
       try {
         resolve(raw ? JSON.parse(raw) : {});
       } catch {
-        reject(new Error("Invalid JSON"));
+        const err = new Error("Invalid JSON");
+        err.statusCode = 400;
+        reject(err);
       }
     });
   });
@@ -2171,7 +2191,7 @@ const APP_HTML = `<!doctype html>
     function focusRouteStop(slug) {
       const entry = routesMarkerBySlug.get(slug);
       if (!entry || !routesLeafletMap) return;
-      routesLeafletMap.setView(entry.marker.getLatLng(), Math.max(routesLeafletMap.getZoom(), 14), { animate: true });
+      routesLeafletMap.setView(entry.marker.getLatLng(), Math.max(routesLeafletMap.getZoom(), 14), { animate: false });
       entry.marker.openPopup();
     }
 
@@ -2388,6 +2408,10 @@ const APP_HTML = `<!doctype html>
 
       routesMarkerBySlug = new Map();
       const allStopCoords = [];
+      const slugUseCount = new Map();
+      if (state.routesMapView === "both") {
+        activeRoutes.forEach(rt => (rt.stopSlugs || []).forEach(sl => slugUseCount.set(sl, (slugUseCount.get(sl) || 0) + 1)));
+      }
       activeRoutes.forEach(route => {
         const color = routeColor(route.id);
         const stops = route.stopSlugs.map(sl => state.places.find(p => p.slug === sl)).filter(Boolean);
@@ -2396,7 +2420,9 @@ const APP_HTML = `<!doctype html>
           const got = p.stamp && collectedSet.has(p.stamp.code);
           const icon = createNumberedPinIcon(idx + 1, color, got);
           const routeNumLabel = (state.lang === "bg" ? "Маршрут " : "Route ") + (route.id === "r2" ? "2" : "1") + " • #" + (idx + 1);
-          const marker = L.marker([p.lat, p.lng], { icon }).addTo(routesLeafletMap);
+          const isSharedBoth = state.routesMapView === "both" && (slugUseCount.get(p.slug) || 0) > 1;
+          const pinLng = isSharedBoth ? p.lng + (route.id === "r2" ? 0.0018 : -0.0018) : p.lng;
+          const marker = L.marker([p.lat, pinLng], { icon }).addTo(routesLeafletMap);
           marker.bindPopup(renderCompactPopupHtml(p, routeNumLabel, color), { maxWidth: 230, autoPanPaddingTopLeft: [24, 56], autoPanPaddingBottomRight: [24, 24] });
           routesMarkerBySlug.set(p.slug, { marker, routeId: route.id });
         });
@@ -2517,7 +2543,7 @@ const APP_HTML = `<!doctype html>
                 <div style="font-size:12px;color:var(--ink-muted);">\${t.clickStopHint}</div>
                 <div class="leg-pills">
                   <button class="leg-pill \${state.activeLegIdx === -1 ? (isBlue ? 'active-r2' : 'active-r1') : ''}" onclick="selectRouteLeg(-1)">\${t.fullRouteLabel}</button>
-                  \${[0,1,2,3].map(li => \`
+                  \${Array.from({ length: Math.max(0, activeStops.length - 1) }, (_, li) => \`
                     <button class="leg-pill \${state.activeLegIdx === li ? (isBlue ? 'active-r2' : 'active-r1') : ''}" onclick="selectRouteLeg(\${li})">\${li + 1}→\${li + 2}</button>
                   \`).join("")}
                 </div>
@@ -2652,7 +2678,7 @@ const APP_HTML = `<!doctype html>
                 <div>
                   <strong>\${t.contactInfo}:</strong>
                   <div style="color:var(--ink-muted);font-size:14px;display:flex;flex-direction:column;gap:3px;margin-top:2px;">
-                    \${p.phone ? \`<span>\${t.phone}: <a href="tel:\${esc(p.phone.replace(/[^+0-9]/g,''))}" style="color:var(--royal);font-weight:600;">\${esc(p.phone)}</a></span>\` : ""}
+                    \${p.phone ? \`<span>\${t.phone}: \${String(p.phone).split("/").map(n => n.trim()).filter(Boolean).map(n => \`<a href="tel:\${esc(n.replace(/[^+0-9]/g,''))}" style="color:var(--royal);font-weight:600;">\${esc(n)}</a>\`).join(" / ")}</span>\` : ""}
                     \${p.email ? \`<span>\${t.email}: <a href="mailto:\${esc(p.email)}" style="color:var(--royal);font-weight:600;">\${esc(p.email)}</a></span>\` : ""}
                     \${p.contactUrl ? \`<a target="_blank" rel="noopener" href="\${esc(p.contactUrl)}" style="color:var(--rose);font-weight:600;">\${t.officialBookingLink} ↗</a>\` : ""}
                   </div>
@@ -2949,39 +2975,46 @@ const APP_HTML = `<!doctype html>
       ctx.strokeRect(24, 24, 852, 1072);
 
       ctx.fillStyle = "#B31B2C";
-      ctx.font = "bold 28px Segoe UI, Arial, sans-serif";
+      ctx.font = "bold 26px Segoe UI, Arial, sans-serif";
       ctx.textAlign = "center";
-      ctx.fillText("КАЗАНЛЪК 365 • ДИГИТАЛЕН ПАСПОРТ", 450, 92);
+      ctx.fillText("КАЗАНЛЪК 365 • ДИГИТАЛЕН ПАСПОРТ", 450, 82);
 
+      const titleStr = String(nameBg || "");
+      const isLongTitle = titleStr.length > 36;
+      const lineStep = isLongTitle ? 34 : 40;
       ctx.fillStyle = "#221E1C";
-      ctx.font = "bold 34px Segoe UI, Arial, sans-serif";
-      const words = String(nameBg || "").split(/\s+/);
-      let line = "", y = 152;
+      ctx.font = (isLongTitle ? "bold 27px" : "bold 33px") + " Segoe UI, Arial, sans-serif";
+      const words = titleStr.split(/\\s+/);
+      let line = "", y = 136, linesCount = 0;
       for (const w of words) {
         const test = line ? line + " " + w : w;
-        if (ctx.measureText(test).width > 760) {
+        if (ctx.measureText(test).width > 770 && linesCount < 2) {
           ctx.fillText(line, 450, y);
           line = w;
-          y += 42;
+          y += lineStep;
+          linesCount += 1;
         } else {
           line = test;
         }
       }
-      if (line) { ctx.fillText(line, 450, y); y += 40; }
+      if (line) { ctx.fillText(line, 450, y); y += lineStep; }
 
+      const addrY = Math.max(216, y + 4);
       ctx.fillStyle = "#625A53";
-      ctx.font = "22px Segoe UI, Arial, sans-serif";
-      ctx.fillText(String(addressBg || "").slice(0, 62), 450, Math.min(258, y + 6));
+      ctx.font = "21px Segoe UI, Arial, sans-serif";
+      ctx.fillText(String(addressBg || "").slice(0, 66), 450, addrY);
 
+      const qrTop = Math.max(264, addrY + 26);
+      const qrBox = 560;
       ctx.fillStyle = "#FFFFFF";
-      ctx.fillRect(150, 286, 600, 600);
+      ctx.fillRect(170, qrTop, qrBox, qrBox);
       ctx.strokeStyle = "#E5DDD0";
       ctx.lineWidth = 3;
-      ctx.strokeRect(150, 286, 600, 600);
+      ctx.strokeRect(170, qrTop, qrBox, qrBox);
 
-      const boxSize = 540;
+      const boxSize = 500;
       const cell = boxSize / n;
-      const ox = 180, oy = 316;
+      const ox = 200, oy = qrTop + 30;
       ctx.fillStyle = "#221E1C";
       for (let r = 0; r < n; r++) {
         for (let c = 0; c < n; c++) {
@@ -2991,13 +3024,14 @@ const APP_HTML = `<!doctype html>
         }
       }
 
+      const codeY = qrTop + qrBox + 52;
       ctx.fillStyle = "#221E1C";
-      ctx.font = "bold 26px Segoe UI, Arial, sans-serif";
-      ctx.fillText("Код на печат: " + code, 450, 948);
+      ctx.font = "bold 25px Segoe UI, Arial, sans-serif";
+      ctx.fillText("Код на печат: " + code, 450, codeY);
       ctx.fillStyle = "#625A53";
-      ctx.font = "22px Segoe UI, Arial, sans-serif";
-      ctx.fillText("Сканирайте QR кода с камерата си на място,", 450, 1002);
-      ctx.fillText("за да отключите печата в своя паспорт.", 450, 1034);
+      ctx.font = "21px Segoe UI, Arial, sans-serif";
+      ctx.fillText("Сканирайте QR кода с камерата си на място,", 450, codeY + 46);
+      ctx.fillText("за да отключите печата в своя паспорт.", 450, codeY + 76);
 
       const a = document.createElement("a");
       a.download = slug + "-qr-plaque.png";
@@ -3234,10 +3268,15 @@ const APP_HTML = `<!doctype html>
     }
 
     let lastStampBanner = null;
+    function normPath(p) {
+      let s = String(p || "/");
+      while (s.length > 1 && s.endsWith("/")) s = s.slice(0, -1);
+      return s;
+    }
     async function handleRoute() {
       stopQrScanner();
       const url = new URL(location.href);
-      const pathname = url.pathname;
+      const pathname = normPath(url.pathname);
       const checkinSlug = url.searchParams.get("checkin");
       const checkinToken = url.searchParams.get("t");
       const legacyStampToken = pathname.startsWith("/places/") ? url.searchParams.get("stamp") : null;
@@ -3273,13 +3312,15 @@ const APP_HTML = `<!doctype html>
           };
         }
         history.replaceState({}, "", "/passport");
+      } else {
+        lastStampBanner = null;
       }
       await render();
     }
 
     async function render() {
       destroyMaps();
-      const pathname = location.pathname;
+      const pathname = normPath(location.pathname);
       renderNav(pathname);
       const root = document.getElementById("app");
       if (pathname === "/map") {
@@ -3313,6 +3354,11 @@ const server = http.createServer(async (req, res) => {
     const pathname = reqUrl.pathname;
 
     if (pathname.startsWith("/images/") || pathname.startsWith("/photos/") || pathname.startsWith("/vendor/")) {
+      if (req.method !== "GET" && req.method !== "HEAD") {
+        res.writeHead(405, SECURITY_HEADERS);
+        res.end("Method not allowed");
+        return;
+      }
       const safeRel = pathname.replace(/^\/+/, "");
       const filePath = path.resolve(PUBLIC_DIR, safeRel);
       if (!filePath.startsWith(PUBLIC_DIR + path.sep)) {
@@ -3328,6 +3374,7 @@ const server = http.createServer(async (req, res) => {
           "Cache-Control": "public, max-age=604800, immutable",
           ...SECURITY_HEADERS,
         });
+        if (req.method === "HEAD") { res.end(); return; }
         fs.createReadStream(filePath).pipe(res);
         return;
       }
@@ -3338,8 +3385,8 @@ const server = http.createServer(async (req, res) => {
 
     const store = STORE;
 
-    if (pathname === "/api/health" && req.method === "GET") {
-      return sendJson(res, 200, {
+    if (pathname === "/api/health" && (req.method === "GET" || req.method === "HEAD")) {
+      const payload = {
         ok: true,
         mode: "standalone-demo",
         region: "Kazanlak Municipality",
@@ -3349,7 +3396,13 @@ const server = http.createServer(async (req, res) => {
           producers: store.places.filter((p) => p.kind === "producer").length,
           routes: store.routes.length,
         },
-      });
+      };
+      if (req.method === "HEAD") {
+        res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...SECURITY_HEADERS });
+        res.end();
+        return;
+      }
+      return sendJson(res, 200, payload);
     }
 
     if (pathname === "/api/demo/state" && req.method === "GET") {
@@ -3447,18 +3500,21 @@ const server = http.createServer(async (req, res) => {
       const b = await readJsonBody(req);
       const place = store.places.find((p) => p.slug === b.placeSlug);
       if (!place) return sendJson(res, 404, { error: "Place not found" });
-      if (!b.visitorName || !b.contact || !b.preferredDate) {
+      const visitorName = String(b.visitorName || "").trim();
+      const contact = String(b.contact || "").trim();
+      const preferredDate = String(b.preferredDate || "").trim();
+      if (!visitorName || !contact || !preferredDate) {
         return sendJson(res, 400, { error: "Name, contact, and preferred date are required" });
       }
       const entry = {
         id: `vr_${Date.now()}`,
         placeSlug: place.slug,
         placeName: place.nameBg,
-        visitorName: String(b.visitorName).slice(0, 120),
-        contact: String(b.contact).slice(0, 120),
-        preferredDate: String(b.preferredDate).slice(0, 30),
+        visitorName: visitorName.slice(0, 120),
+        contact: contact.slice(0, 120),
+        preferredDate: preferredDate.slice(0, 30),
         groupSize: Math.max(1, Math.min(200, Number(b.groupSize) || 1)),
-        note: String(b.note || "").slice(0, 400),
+        note: String(b.note || "").trim().slice(0, 400),
         createdAt: new Date().toISOString(),
       };
       store.visitRequests = [entry, ...(store.visitRequests || [])].slice(0, 500);
@@ -3488,11 +3544,12 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (pathname === "/api/admin/logout" && req.method === "POST") {
+      const isHttps = String(req.headers["x-forwarded-proto"] || "").includes("https");
       return sendJson(
         res,
         200,
         { ok: true },
-        { "Set-Cookie": "k365_demo_admin=; HttpOnly; Path=/; Max-Age=0" }
+        { "Set-Cookie": `k365_demo_admin=; HttpOnly; Path=/; SameSite=Lax; Max-Age=0${isHttps ? "; Secure" : ""}` }
       );
     }
 
@@ -3538,23 +3595,38 @@ const server = http.createServer(async (req, res) => {
       const slug = String(b.slug || "")
         .trim()
         .toLowerCase()
-        .replace(/[^a-z0-9-]+/g, "-");
+        .replace(/[^a-z0-9-]+/g, "-")
+        .replace(/^-+|-+$/g, "");
+      const nameBg = String(b.nameBg || "").trim().slice(0, 140);
+      const nameEn = String(b.nameEn || "").trim().slice(0, 140);
+      const bestTimeBg = String(b.bestTimeBg || "").trim().slice(0, 200);
+      const bestTimeEn = String(b.bestTimeEn || "").trim().slice(0, 200);
       if (!slug || store.places.some((p) => p.slug === slug)) {
         return sendJson(res, 400, { error: "Unique slug is required" });
       }
+      if (!nameBg || !nameEn) {
+        return sendJson(res, 400, { error: "Name (BG & EN) is required" });
+      }
+      const kind = ["landmark", "event", "producer"].includes(b.kind) ? b.kind : "landmark";
       const code = `KZ-${slug.slice(0, 6).toUpperCase()}-${Math.floor(100 + Math.random() * 899)}`;
+      const fallbackSvg =
+        kind === "producer"
+          ? "/images/cover-producer.svg"
+          : kind === "event"
+          ? "/images/cover-event.svg"
+          : "/images/cover-museum.svg";
       const newPlace = {
         id: `p_${Date.now()}`,
         slug,
-        kind: b.kind || "landmark",
-        nameBg: b.nameBg,
-        nameEn: b.nameEn,
-        shortDescBg: b.nameBg,
-        shortDescEn: b.nameEn,
-        fullDescBg: b.nameBg,
-        fullDescEn: b.nameEn,
-        bestTimeBg: b.bestTimeBg,
-        bestTimeEn: b.bestTimeEn,
+        kind,
+        nameBg,
+        nameEn,
+        shortDescBg: nameBg,
+        shortDescEn: nameEn,
+        fullDescBg: nameBg,
+        fullDescEn: nameEn,
+        bestTimeBg: bestTimeBg || "Целогодишно",
+        bestTimeEn: bestTimeEn || "Year-round",
         bestSeasons: ["year_round"],
         eventDateRangeBg: null,
         eventDateRangeEn: null,
@@ -3564,18 +3636,15 @@ const server = http.createServer(async (req, res) => {
         addressEn: "Kazanlak Municipality",
         workingHoursBg: "09:00 – 17:30",
         workingHoursEn: "09:00 – 17:30",
-        imageUrl:
-          b.kind === "producer"
-            ? "/images/cover-producer.svg"
-            : b.kind === "event"
-            ? "/images/cover-event.svg"
-            : "/images/cover-museum.svg",
+        thumbUrl: fallbackSvg,
+        imageUrl: fallbackSvg,
+        fallbackImage: fallbackSvg,
         stamp: {
           code,
           secret: crypto.randomBytes(12).toString("hex"),
-          titleBg: b.nameBg,
-          titleEn: b.nameEn,
-          group: b.kind === "producer" ? "producers" : b.kind === "event" ? "events" : "culture",
+          titleBg: nameBg,
+          titleEn: nameEn,
+          group: kind === "producer" ? "producers" : kind === "event" ? "events" : "culture",
           scanCount: 0,
         },
       };
@@ -3586,7 +3655,12 @@ const server = http.createServer(async (req, res) => {
 
     if (pathname.startsWith("/api/admin/places/") && req.method === "DELETE") {
       if (!parseSession(req)) return sendJson(res, 401, { error: "Unauthorized" });
-      const id = decodeURIComponent(pathname.replace("/api/admin/places/", ""));
+      let id;
+      try {
+        id = decodeURIComponent(pathname.replace("/api/admin/places/", ""));
+      } catch {
+        return sendJson(res, 400, { error: "Invalid place ID encoding" });
+      }
       const before = store.places.length;
       store.places = store.places.filter((p) => p.id !== id);
       if (store.places.length === before) {
@@ -3594,6 +3668,10 @@ const server = http.createServer(async (req, res) => {
       }
       saveStore(store);
       return sendJson(res, 200, { ok: true });
+    }
+
+    if (pathname.startsWith("/api/")) {
+      return sendJson(res, 404, { error: "Not found" });
     }
 
     const initialState = {
@@ -3610,10 +3688,11 @@ const server = http.createServer(async (req, res) => {
       "Cache-Control": "no-store",
       ...SECURITY_HEADERS,
     });
-    res.end(html);
+    res.end(req.method === "HEAD" ? undefined : html);
   } catch (err) {
-    console.error(err);
-    sendJson(res, 500, { error: "Internal server error" });
+    const status = err && Number.isInteger(err.statusCode) ? err.statusCode : 500;
+    if (status === 500) console.error(err);
+    sendJson(res, status, { error: status === 500 ? "Internal server error" : err.message });
   }
 });
 
