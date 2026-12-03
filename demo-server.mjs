@@ -1082,19 +1082,19 @@ const INITIAL_DATA = {
       slug: "muzei-izkustvo-i-shipka",
       nameBg: "Музеи, изкуство и Шипка",
       nameEn: "Museums, Art & Shipka",
-      descBg: "Културно-исторически маршрут с 5 спирки: Музей на фотографията и съвременните визуални изкуства, Тракийска гробница на Севт III в могила „Голяма Косматка“, музей „Чудомир“, родната къща на проф. Ненко Балкански и Национален парк-музей „Шипка“ (~54.3 км с автомобил).",
-      descEn: "A 5-stop cultural and historical route: Museum of Photography & Contemporary Visual Arts, Thracian Tomb of Seuthes III (Golyama Kosmatka), Chudomir Museum, Prof. Nenko Balkanski House, and National Park-Museum Shipka (~54.3 km by car).",
+      descBg: "Културно-исторически маршрут с 5 спирки без излишно връщане: Музей на фотографията и съвременните визуални изкуства, Литературно-художествен музей „Чудомир“, родната къща на проф. Ненко Балкански, Тракийска гробница на Севт III в могила „Голяма Косматка“ и Национален парк-музей „Шипка“ (~30.9 км с автомобил).",
+      descEn: "A 5-stop cultural and historical route ordered to avoid backtracking: Museum of Photography & Contemporary Visual Arts, Chudomir Museum, Prof. Nenko Balkanski House, Thracian Tomb of Seuthes III (Golyama Kosmatka), and National Park-Museum Shipka (~30.9 km by car).",
       bestTimeBg: "Сряда – събота (съобразено с почивните дни на „Ненко Балкански“ и Музея на фотографията); най-комфортно май – октомври за вр. Шипка.",
       bestTimeEn: "Wednesday – Saturday (matching closing days of Nenko Balkanski House and Museum of Photography); best May – October for Shipka Peak.",
       mode: "driving",
       difficulty: "easy",
-      distanceKm: 54.3,
-      durationMin: 300,
+      distanceKm: 30.9,
+      durationMin: 270,
       stopSlugs: [
         "museum-of-photography",
-        "golyama-kosmatka",
         "chudomir-museum",
         "nenko-balkanski-house",
+        "golyama-kosmatka",
         "shipka-freedom-monument",
       ],
     },
@@ -1168,7 +1168,7 @@ function loadStore() {
       if (
         !Array.isArray(parsed.routes) ||
         parsed.routes.some((r) => r.slug === "ot-rozata-do-proizvoditelya") ||
-        parsed.routes.some((r) => r.id === "r2" && r.distanceKm !== 54.3)
+        parsed.routes.some((r) => r.id === "r2" && r.distanceKm !== 30.9)
       ) {
         parsed.routes = structuredClone(INITIAL_DATA.routes);
         changed = true;
