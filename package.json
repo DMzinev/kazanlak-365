@@ -8,6 +8,9 @@
   "scripts": {
     "dev": "next dev",
     "demo": "node demo-server.mjs",
+    "precompute:routes": "node scripts/precompute-osrm.mjs",
+    "build:web-bundle": "node scripts/build-web-bundle.mjs",
+    "test:phase1": "node scripts/test-phase1.mjs",
     "build": "node scripts/prepare-db.mjs && next build",
     "start": "next start",
     "db:setup": "node scripts/prepare-db.mjs && npx prisma db push && npx tsx prisma/seed.ts",
