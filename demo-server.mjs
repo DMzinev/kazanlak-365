@@ -1054,6 +1054,162 @@ const INITIAL_DATA = {
       fallbackImage: "/images/cover-producer.svg",
       stamp: { code: "KZ-SHIPKA-CH", secret: "sec-shipkach-17", titleBg: "Чирпанлиева къща – Шипка", titleEn: "Chirpanlieva House Shipka", group: "producers", scanCount: 0 },
     },
+    {
+      id: "p30",
+      slug: "ahinora-museum",
+      kind: "landmark",
+      nameBg: "Музей „Ахинора“ – Казанлък",
+      nameEn: "Ahinora Museum – Kazanlak",
+      shortDescBg: "Първият в света музей, посветен на една-единствена картина — емблематичната творба „Ахинора“ (1925 г.) от Иван Милев.",
+      shortDescEn: "The world's first museum dedicated to a single painting — Ivan Milev's iconic 1925 Art Nouveau masterpiece Ahinora.",
+      fullDescBg: "Филиал на Художествена галерия – Казанлък, разположен на пл. „Киацо“ (ул. „Отец Паисий Хилендарски“ 2). Представя шедьовъра „Ахинора“ (1925 г.) на Иван Милев в специално създадена музейна среда. Вход свободен всеки последен петък от месеца.",
+      fullDescEn: "Branch of Kazanlak Art Gallery at Kiatso Square (2 Otets Paisiy Hilendarski St.). Presents Ivan Milev's 1925 masterpiece Ahinora in a curated gallery atmosphere. Free admission every last Friday of the month.",
+      bestTimeBg: "Четвъртък – понеделник (вторник и сряда са почивни дни); свободен вход всеки последен петък от месеца.",
+      bestTimeEn: "Thursday – Monday (closed Tue & Wed); free entry every last Friday of the month.",
+      bestSeasons: ["year_round", "spring", "summer", "autumn", "winter"],
+      eventDateRangeBg: null,
+      eventDateRangeEn: null,
+      lat: 42.6196,
+      lng: 25.3961,
+      addressBg: "пл. „Киацо“, ул. „Отец Паисий Хилендарски“ 2, 6100 Казанлък",
+      addressEn: "Kiatso Sq., 2 Otets Paisiy Hilendarski St., 6100 Kazanlak",
+      workingHoursBg: "Четвъртък – Понеделник: 10:00 – 12:30 и 13:00 – 18:00 (почивни: вторник и сряда)",
+      workingHoursEn: "Thu – Mon: 10:00 – 12:30 & 13:00 – 18:00 (closed Tue & Wed)",
+      phone: "+359 885 420 664 / +359 884 100 875",
+      contactUrl: "https://kazanlak.urboapp.com/",
+      bookingNoteBg: "Филиал на Художествена галерия – Казанлък. Билети на място или онлайн през URBO.",
+      bookingNoteEn: "Branch of Kazanlak Art Gallery. Tickets on site or online via URBO.",
+      thumbUrl: "/photos/ahinora-museum-thumb.jpg",
+      imageUrl: "/photos/ahinora-museum.jpg",
+      fallbackImage: "/images/cover-museum.svg",
+      badgeUrl: "/badges/ahinora-museum.png",
+      stamp: { code: "KZ-AHINORA", secret: "sec-ahinora-2026", titleBg: "Музей „Ахинора“", titleEn: "Ahinora Museum", group: "culture", scanCount: 0 },
+    },
+    {
+      id: "e4",
+      slug: "christmas-blessing-bazaar",
+      kind: "event",
+      nameBg: "„Коледен благослов“ и базар „С ухание и вкус на Коледа“",
+      nameEn: "Christmas Blessing & Scent and Taste of Christmas Bazaar",
+      shortDescBg: "Традиционно коледарско надиграване и празничен кулинарен базар на читалищата на Бъдни вечер в центъра на Казанлък.",
+      shortDescEn: "Traditional koledari folk dance gathering and festive community culinary bazaar on Christmas Eve in central Kazanlak.",
+      fullDescBg: "Организирано от Община Казанлък на 24 декември на пл. „Севтополис“. „Коледен благослов“ събира стотици коледари и танцьори с автентични наричания за здраве, а базарът „С ухание и вкус на Коледа“ представя домашни традиционни гозби от читалищата в общината.",
+      fullDescEn: "Organized by Kazanlak Municipality every December 24 at Sevtopolis Square. Combines traditional koledari carolers and dancers with regional community center homemade Christmas specialties.",
+      bestTimeBg: "24 декември (Бъдни вечер) на площад „Севтополис“.",
+      bestTimeEn: "December 24 (Christmas Eve) at Sevtopolis Square.",
+      bestSeasons: ["winter"],
+      eventDateRangeBg: "24 декември (Бъдни вечер)",
+      eventDateRangeEn: "December 24 (Christmas Eve)",
+      demoPhoto: true,
+      lat: 42.6191,
+      lng: 25.3924,
+      addressBg: "Площад „Севтополис“, гр. Казанлък",
+      addressEn: "Sevtopolis Square, Kazanlak",
+      workingHoursBg: "24 декември — празнична програма и кулинарен базар",
+      workingHoursEn: "Dec 24 — festive program & culinary bazaar",
+      bookingNoteBg: "Свободен достъп на открито в централната пешеходна зона (пл. „Севтополис“).",
+      bookingNoteEn: "Free open-air public holiday event at Sevtopolis Square.",
+      thumbUrl: "/photos/christmas-blessing-bazaar-thumb.jpg",
+      imageUrl: "/photos/christmas-blessing-bazaar.jpg",
+      fallbackImage: "/images/cover-event.svg",
+      badgeUrl: "/badges/christmas-blessing-bazaar.png",
+      stamp: { code: "KZ-XMAS", secret: "sec-xmas-2026", titleBg: "Коледен благослов", titleEn: "Christmas Blessing", group: "events", scanCount: 0 },
+    },
+    {
+      id: "e5",
+      slug: "kazanlak-photographers-salon-9",
+      kind: "event",
+      nameBg: "Девети салон на казанлъшките фотографи",
+      nameEn: "9th Salon of Kazanlak Photographers",
+      shortDescBg: "Ежегодна декемврийска изложба и фотографски конкурс с творби на любители и професионални фотографи от Казанлък.",
+      shortDescEn: "Annual December exhibition and photography contest showcasing works by amateur and professional Kazanlak photographers.",
+      fullDescBg: "Организиран от Музея на фотографията и съвременните визуални изкуства с подкрепата на Община Казанлък. Представя актуални фотографски постижения на автори, свързани с Казанлък и Долината на розите.",
+      fullDescEn: "Hosted at the Museum of Photography & Contemporary Visual Arts with Kazanlak Municipality support, highlighting contemporary artistic and documentary photography from the Rose Valley.",
+      bestTimeBg: "Декември (понеделник – събота по време на зимната изложба).",
+      bestTimeEn: "December (Monday – Saturday during the winter exhibition).",
+      bestSeasons: ["winter"],
+      eventDateRangeBg: "Декември",
+      eventDateRangeEn: "December",
+      demoPhoto: true,
+      lat: 42.6216,
+      lng: 25.3951,
+      addressBg: "Музей на фотографията, кв. „Казанлъшка роза“, ул. „Чудомир“, Казанлък",
+      addressEn: "Museum of Photography, Chudomir St., Kazanlak",
+      workingHoursBg: "Пон – Съб: 09:00 – 17:30 (декемврийска експозиция)",
+      workingHoursEn: "Mon – Sat: 09:00 – 17:30 (December exhibition)",
+      phone: "0431 54062 / 0888 935560",
+      email: "info@museumofphotography.eu",
+      bookingNoteBg: "Ежегодна декемврийска експозиция в залите на Музея на фотографията.",
+      bookingNoteEn: "Annual December exhibition held at the Museum of Photography.",
+      thumbUrl: "/photos/kazanlak-photographers-salon-9-thumb.jpg",
+      imageUrl: "/photos/kazanlak-photographers-salon-9.jpg",
+      fallbackImage: "/images/cover-event.svg",
+      badgeUrl: "/badges/kazanlak-photographers-salon-9.png",
+      stamp: { code: "KZ-SALON9", secret: "sec-salon9-2026", titleBg: "IX Фотографски салон", titleEn: "9th Photographers' Salon", group: "events", scanCount: 0 },
+    },
+    {
+      id: "pr5",
+      slug: "roza-eterna-yasenovo",
+      kind: "producer",
+      nameBg: "„Роза Етерна“ – с. Ясеново",
+      nameEn: "Roza Eterna Distillery – Yasenovo",
+      shortDescBg: "Модерна розоварна и собствени розови и лавандулови насаждения в с. Ясеново за етерични масла и флорални води.",
+      shortDescEn: "Modern Rose Valley distillery with Rosa Damascena, white Rosa Alba, and lavender fields in Yasenovo village.",
+      fullDescBg: "„Роза Етерна“ произвежда висококачествени етерични масла от маслодайна роза (Rosa Damascena), бяла роза (Rosa Alba), лавандулово масло и натурални флорални води чрез парна дестилация в с. Ясеново, община Казанлък.",
+      fullDescEn: "Roza Eterna crafts essential oils from Rosa Damascena, white Rosa Alba, lavender oil, and pure floral waters using steam distillation at Kese Dere area in Yasenovo, Kazanlak Municipality.",
+      bestTimeBg: "Май – юни (активна парна дестилация); целогодишно с предварителна заявка.",
+      bestTimeEn: "May – June (active steam distillation); year-round by prior request.",
+      bestSeasons: ["spring", "summer", "year_round"],
+      eventDateRangeBg: null,
+      eventDateRangeEn: null,
+      demoPhoto: true,
+      roseFieldRules: true,
+      lat: 42.6884,
+      lng: 25.2493,
+      addressBg: "с. Ясеново, местност „Кесе дере“, община Казанлък",
+      addressEn: "Yasenovo Village, Kese Dere Area, Kazanlak Municipality",
+      workingHoursBg: "По предварителна заявка (активна дестилация: май – юни)",
+      workingHoursEn: "By prior inquiry (active distillation: May – June)",
+      contactUrl: "https://rosaeterna.com/",
+      bookingNoteBg: "Посещения на дестилерията и представяне на етерични масла с предварителна заявка.",
+      bookingNoteEn: "Distillery visits and essential oil tastings by advance inquiry.",
+      thumbUrl: "/photos/roza-eterna-yasenovo-thumb.jpg",
+      imageUrl: "/photos/roza-eterna-yasenovo.jpg",
+      fallbackImage: "/images/cover-producer.svg",
+      badgeUrl: "/badges/roza-eterna-yasenovo.png",
+      stamp: { code: "KZ-ROZA-ET", secret: "sec-rozaeterna-2026", titleBg: "Роза Етерна – Ясеново", titleEn: "Roza Eterna – Yasenovo", group: "producers", scanCount: 0 },
+    },
+    {
+      id: "pr6",
+      slug: "medenata-dolina-yasenovo",
+      kind: "producer",
+      nameBg: "Пчелин „Медената долина“ – с. Ясеново",
+      nameEn: "Medenata Dolina Apiary – Yasenovo",
+      shortDescBg: "Семеен пчелин в с. Ясеново за натурален лавандулов и горски мед, крем мед, прополис и пчелни продукти.",
+      shortDescEn: "Family-run apiary in Yasenovo crafting raw lavender and forest honey, whipped creamed honey, propolis, and bee cosmetics.",
+      fullDescBg: "Семейна пчеларска ферма в подножието на Стара планина в с. Ясеново (ул. „Митко Палаузов“ 9), съчетаваща традиционно пчеларство с биологично отглеждане на лавандула — предлага натурален мед, крем мед с плодове, клеева тинктура и имуностимулатори.",
+      fullDescEn: "Founded by Nacho and Nachko Ivanovi in Yasenovo village (9 Mitko Palauzov St.) at the foot of the Balkan Mountains, combining organic lavender cultivation with artisanal beekeeping and creamed honey tastings.",
+      bestTimeBg: "Целогодишно по предварителна заявка (цъфтеж на лавандулата: юни – юли).",
+      bestTimeEn: "Year-round by advance inquiry (lavender bloom in June – July).",
+      bestSeasons: ["year_round", "spring", "summer", "autumn"],
+      eventDateRangeBg: null,
+      eventDateRangeEn: null,
+      demoPhoto: true,
+      lat: 42.6878,
+      lng: 25.2478,
+      addressBg: "с. Ясеново, ул. „Митко Палаузов“ 9, община Казанлък",
+      addressEn: "9 Mitko Palauzov St., Yasenovo Village, Kazanlak Municipality",
+      workingHoursBg: "Целогодишно по предварителна заявка",
+      workingHoursEn: "Year-round by prior request",
+      contactUrl: "https://medenadolina.com/",
+      bookingNoteBg: "Дегустация на мед и пчелни продукти с предварителна заявка в с. Ясеново.",
+      bookingNoteEn: "Honey tastings and direct farm purchases in Yasenovo by prior inquiry.",
+      thumbUrl: "/photos/medenata-dolina-yasenovo-thumb.jpg",
+      imageUrl: "/photos/medenata-dolina-yasenovo.jpg",
+      fallbackImage: "/images/cover-producer.svg",
+      badgeUrl: "/badges/medenata-dolina-yasenovo.png",
+      stamp: { code: "KZ-MEDENA", secret: "sec-medena-2026", titleBg: "Пчелин „Медената долина“", titleEn: "Medenata Dolina Apiary", group: "producers", scanCount: 0 },
+    },
   ],
   routes: [
     {
@@ -1205,10 +1361,12 @@ function saveStore(store) {
 }
 
 let STORE = loadStore();
+const BUILTIN_SLUGS = new Set(INITIAL_DATA.places.map((x) => x.slug));
 
 function sanitizePlace(p) {
   return {
     ...p,
+    badgeUrl: p.badgeUrl || (BUILTIN_SLUGS.has(p.slug) ? `/badges/${p.slug}.png` : "/icon.svg"),
     stamp: p.stamp
       ? {
           code: p.stamp.code,
@@ -1348,7 +1506,8 @@ const APP_HTML = `<!doctype html>
       border: 1.5px solid var(--rose);
       display: flex; align-items: center; justify-content: center;
       box-shadow: 0 2px 8px rgba(179, 27, 44, 0.12);
-      flex-shrink: 0;
+      flex-shrink: 0; overflow: hidden;
+      transition: border-color 180ms ease;
     }
     .nav-links { display: flex; gap: 6px; flex-wrap: wrap; }
     .nav-btn {
@@ -1548,6 +1707,30 @@ const APP_HTML = `<!doctype html>
       height: 12px; width: 100%; background: var(--border); border-radius: 999px; overflow: hidden;
     }
     .progress-fill { height: 100%; background: var(--rose); border-radius: 999px; }
+    .badge-medallion {
+      width: 84px; height: 84px; border-radius: 999px; position: relative; flex-shrink: 0;
+      display: flex; align-items: center; justify-content: center; background: #FDF6F0;
+    }
+    .badge-medallion img {
+      width: 100%; height: 100%; border-radius: 999px; object-fit: cover; display: block;
+      transition: filter 220ms ease, transform 220ms ease;
+    }
+    .badge-medallion.locked { border: 2px dashed var(--border); }
+    .badge-medallion.locked img { filter: grayscale(1) opacity(0.45); }
+    .badge-medallion.unlocked {
+      border: 3px solid var(--gold);
+      box-shadow: 0 6px 16px rgba(198,146,20,0.34);
+    }
+    .badge-corner {
+      position: absolute; bottom: -2px; right: -2px; width: 24px; height: 24px;
+      border-radius: 999px; border: 2px solid #FFF; font-size: 11px; font-weight: 700;
+      display: flex; align-items: center; justify-content: center; box-shadow: 0 2px 6px rgba(0,0,0,0.22);
+    }
+    .profile-avatar-ring {
+      width: 72px; height: 72px; border-radius: 999px; border: 3px solid var(--gold);
+      background: #FDF6F0; box-shadow: 0 6px 18px rgba(198,146,20,0.28);
+      overflow: hidden; flex-shrink: 0; display: flex; align-items: center; justify-content: center;
+    }
     .admin-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr)); gap: 16px; }
     .qr-svg-box {
       background: #FFF; border: 1px solid var(--border); border-radius: 12px;
@@ -1803,6 +1986,13 @@ const APP_HTML = `<!doctype html>
         gpsRequiredPill: "📍 Изисква GPS на място",
         qrPhotoChecking: "Проверяване на QR снимката...",
         qrVerifying: "📍 Проверяване на QR кода и GPS локацията...",
+        profileBadgeLabel: "Профилна значка",
+        profileBadgeUpdated: "Профилната значка на Казанлък 365 е обновена!",
+        setAsProfileBtn: "⭐ За профил",
+        activeProfileBtn: "✓ Активна профилна",
+        activeProfilePrefix: "Профилна значка: ",
+        defaultProfileLabel: "Розата на Казанлък (сканирайте обект за значка)",
+        stampUnlockedProfileHint: "Значката е отключена и зададена като профилна снимка на Казанлък 365!",
         adm: {
           loginTitle: "Админ вход",
           loginSub: "Влезте с администраторския акаунт за добавяне/редакция/премахване на обекти, демо GPS настройки и печат на физически QR табели.",
@@ -1989,6 +2179,13 @@ const APP_HTML = `<!doctype html>
         gpsRequiredPill: "📍 On-site GPS required",
         qrPhotoChecking: "Scanning QR photo...",
         qrVerifying: "📍 Verifying QR code and GPS location...",
+        profileBadgeLabel: "Profile badge",
+        profileBadgeUpdated: "Kazanlak 365 profile picture updated!",
+        setAsProfileBtn: "⭐ Set as avatar",
+        activeProfileBtn: "✓ Active avatar",
+        activeProfilePrefix: "Profile badge: ",
+        defaultProfileLabel: "Kazanlak Rose (unlock a place for custom badge)",
+        stampUnlockedProfileHint: "Badge unlocked and set as your Kazanlak 365 profile picture!",
         adm: {
           loginTitle: "Admin Login",
           loginSub: "Sign in with the admin account to add/edit/remove places, configure presentation demo GPS, and print QR plaques.",
@@ -2154,6 +2351,36 @@ const APP_HTML = `<!doctype html>
       }
     }
 
+    const PROFILE_BADGE_KEY = "kazanlak365_profile_badge";
+    const DEFAULT_BRAND_SVG = '<svg width="26" height="26" viewBox="0 0 32 32" fill="none"><circle cx="16" cy="16" r="13.5" stroke="#C69214" stroke-width="1.2" stroke-dasharray="2.5 2"/><path d="M16 7.5C19.2 10 21 12.8 21 15.6C21 18.7 18.8 20.8 16 20.8C13.2 20.8 11 18.7 11 15.6C11 12.8 12.8 10 16 7.5Z" fill="#B31B2C"/><path d="M16 10.6C17.8 12.2 18.6 14 18 15.8C17.5 17.2 16.5 17.8 16 17.8C15.5 17.8 14.5 17.2 14 15.8C13.4 14 14.2 12.2 16 10.6Z" fill="#FCEAEC" opacity="0.55"/><path d="M16 20.8V25.5" stroke="#2B6249" stroke-width="1.8" stroke-linecap="round"/><path d="M16 23.2C18 22 19.8 22.3 20.5 23.8C19 24.7 17.4 24.4 16 23.2Z" fill="#2B6249"/><path d="M16 23.2C14 22 12.2 22.3 11.5 23.8C13 24.7 14.6 24.4 16 23.2Z" fill="#2B6249"/></svg>';
+    function getBadgeUrl(place) {
+      return (place && place.badgeUrl) ? place.badgeUrl : "/icon.svg";
+    }
+    function getActiveProfilePlace() {
+      const passport = getPassport();
+      if (!passport.length) return null;
+      const unlockedSlugs = new Set(passport.map(s => s.slug));
+      const pref = localStorage.getItem(PROFILE_BADGE_KEY);
+      if (pref && unlockedSlugs.has(pref)) {
+        const match = state.places.find(p => p.slug === pref);
+        if (match) return match;
+      }
+      for (const s of passport) {
+        const match = state.places.find(p => p.slug === s.slug);
+        if (match) return match;
+      }
+      return null;
+    }
+    function setProfileBadge(slug, ev) {
+      if (ev && ev.stopPropagation) ev.stopPropagation();
+      const passport = getPassport();
+      if (!passport.some(s => s.slug === slug)) return;
+      localStorage.setItem(PROFILE_BADGE_KEY, slug);
+      renderNav(normPath(location.pathname));
+      render();
+      showToast(TEXT[state.lang].profileBadgeUpdated, "ok");
+    }
+
     function renderNav(pathname) {
       const t = TEXT[state.lang];
       document.title = t.docTitle;
@@ -2165,6 +2392,20 @@ const APP_HTML = `<!doctype html>
       if (footerAdmin) footerAdmin.textContent = t.adminPortal;
       document.getElementById("btn-bg").className = "lang-btn" + (state.lang === "bg" ? " active" : "");
       document.getElementById("btn-en").className = "lang-btn" + (state.lang === "en" ? " active" : "");
+
+      const brandMark = document.querySelector(".brand-mark");
+      if (brandMark) {
+        const activePlace = getActiveProfilePlace();
+        if (activePlace) {
+          brandMark.style.borderColor = "#C69214";
+          brandMark.title = t.activeProfilePrefix + tObj(activePlace, "nameBg", "nameEn");
+          brandMark.innerHTML = '<img src="' + esc(getBadgeUrl(activePlace)) + '" alt="' + esc(tObj(activePlace, "nameBg", "nameEn")) + '" style="width:100%;height:100%;object-fit:cover;border-radius:999px;display:block;" />';
+        } else {
+          brandMark.style.borderColor = "var(--rose)";
+          brandMark.title = t.title;
+          brandMark.innerHTML = DEFAULT_BRAND_SVG;
+        }
+      }
 
       const items = [
         { path: "/", label: t.nav.discover },
@@ -3283,7 +3524,14 @@ const APP_HTML = `<!doctype html>
               <a class="btn btn-gmaps" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=\${p.lat},\${p.lng}&dir_action=navigate">🧭 \${t.directions} ↗</a>
               <a class="btn btn-secondary" target="_blank" rel="noopener" href="https://waze.com/ul?ll=\${p.lat},\${p.lng}&navigate=yes">\${t.wazeBtn} ↗</a>
               <button class="btn btn-secondary" data-title="\${esc(tObj(p,'nameBg','nameEn'))}" data-slug="\${esc(p.slug)}" onclick="shareLink(this.dataset.title, location.origin + '/places/' + this.dataset.slug, this)">📤 \${t.shareBtn}</button>
-              \${p.stamp ? \`<span class="pill \${got ? "pill-pine" : "pill-muted"}">\${got ? "✓ " + tObj(p.stamp,'titleBg','titleEn') : t.stampLockedHint}</span>\` : ""}
+              \${p.stamp ? \`
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                  <div class="badge-medallion \${got ? 'unlocked' : 'locked'}" style="width:44px;height:44px;">
+                    <img src="\${esc(getBadgeUrl(p))}" alt="" />
+                  </div>
+                  <span class="pill \${got ? "pill-pine" : "pill-muted"}">\${got ? "✓ " + tObj(p.stamp,'titleBg','titleEn') : t.stampLockedHint}</span>
+                </div>
+              \` : ""}
             </div>
           </div>
         </article>
@@ -3467,6 +3715,8 @@ const APP_HTML = `<!doctype html>
       if (res.ok) {
         state.passport = [];
         lastStampBanner = null;
+        localStorage.removeItem(PROFILE_BADGE_KEY);
+        renderNav(normPath(location.pathname));
         render();
       }
     }
@@ -3479,16 +3729,13 @@ const APP_HTML = `<!doctype html>
       const count = stampable.filter(p => collectedMap.has(p.stamp.code)).length;
       const pct = stampable.length ? Math.round((count / stampable.length) * 100) : 0;
       const rankTitle = getRankTitle(count);
+      const activeProfile = getActiveProfilePlace();
       const visible = stampable.filter(p => {
         const got = collectedMap.has(p.stamp.code);
         if (state.passportFilter === "collected") return got;
         if (state.passportFilter === "remaining") return !got;
         return true;
       });
-
-      const sealSvg = (got) => got
-        ? '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#2E5A44" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>'
-        : '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#665E57" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>';
 
       let checkBanner = "";
       if (lastStampBanner) {
@@ -3497,9 +3744,13 @@ const APP_HTML = `<!doctype html>
           const msg = b.status === "unlocked" ? t.stampUnlocked : t.stampAlready;
           checkBanner = \`
             <div class="banner" style="background:var(--pine-soft);color:var(--pine);border:1px solid var(--pine);">
-              <div>
-                <div>✓ \${esc(msg)}</div>
-                <div style="font-size:12.5px;margin-top:3px;"><strong>\${esc(b.placeName)}</strong> \${b.gpsVerified ? " • " + t.qrGpsVerifiedBadge : ""}</div>
+              <div style="display:flex;align-items:center;gap:14px;">
+                \${b.badgeUrl ? \`<div class="badge-medallion unlocked" style="width:62px;height:62px;"><img src="\${esc(b.badgeUrl)}" alt="\${esc(b.placeName)}" /></div>\` : ""}
+                <div>
+                  <div>✓ \${esc(msg)}</div>
+                  <div style="font-size:12.5px;margin-top:3px;"><strong>\${esc(b.placeName)}</strong> \${b.gpsVerified ? " • " + t.qrGpsVerifiedBadge : ""}</div>
+                  \${b.status === "unlocked" ? \`<div style="font-size:12px;margin-top:2px;color:var(--ink-muted);">\${esc(t.stampUnlockedProfileHint)}</div>\` : ""}
+                </div>
               </div>
               <button class="btn btn-secondary" style="font-size:12px;padding:6px 12px;" onclick="lastStampBanner=null;render();">OK</button>
             </div>
@@ -3524,13 +3775,21 @@ const APP_HTML = `<!doctype html>
       return \`
         \${checkBanner}
         <section class="card" style="padding:26px;">
-          <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:14px;align-items:center;">
-            <div>
-              <h1 style="font-size:30px;">\${t.passportTitle}</h1>
-              <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:8px;">
-                <span class="pill pill-gold">\${t.rankLabel}: \${rankTitle}</span>
-                <span style="color:var(--ink-muted);font-size:14px;font-weight:600;">\${count} / \${stampable.length} (\${pct}%)</span>
-                \${state.demoLocation && state.demoLocation.enabled ? \`<span class="pill pill-royal">\${t.demoVenueBadge}\${state.demoLocation.label ? ": " + esc(state.demoLocation.label) : ""}</span>\` : (state.strictGpsMode ? \`<span class="pill pill-pine">\${t.gpsRequiredPill}</span>\` : "")}
+          <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:16px;align-items:center;">
+            <div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap;">
+              <div class="profile-avatar-ring" title="\${esc(activeProfile ? tObj(activeProfile,'nameBg','nameEn') : t.title)}">
+                \${activeProfile ? \`<img src="\${esc(getBadgeUrl(activeProfile))}" alt="\${esc(tObj(activeProfile,'nameBg','nameEn'))}" style="width:100%;height:100%;object-fit:cover;display:block;" />\` : DEFAULT_BRAND_SVG}
+              </div>
+              <div>
+                <h1 style="font-size:30px;">\${t.passportTitle}</h1>
+                <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px;">
+                  <span class="pill pill-gold">\${t.rankLabel}: \${rankTitle}</span>
+                  <span style="color:var(--ink-muted);font-size:14px;font-weight:600;">\${count} / \${stampable.length} (\${pct}%)</span>
+                  \${state.demoLocation && state.demoLocation.enabled ? \`<span class="pill pill-royal">\${t.demoVenueBadge}\${state.demoLocation.label ? ": " + esc(state.demoLocation.label) : ""}</span>\` : (state.strictGpsMode ? \`<span class="pill pill-pine">\${t.gpsRequiredPill}</span>\` : "")}
+                </div>
+                <div style="font-size:12.5px;color:var(--ink-muted);margin-top:6px;">
+                  <strong>\${esc(t.profileBadgeLabel)}:</strong> \${esc(activeProfile ? tObj(activeProfile,'nameBg','nameEn') : t.defaultProfileLabel)}
+                </div>
               </div>
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
@@ -3563,15 +3822,20 @@ const APP_HTML = `<!doctype html>
         <section class="grid">
           \${visible.map(p => {
             const rec = collectedMap.get(p.stamp.code);
+            const isAvatar = activeProfile && activeProfile.slug === p.slug;
             return \`
-              <div class="card" style="padding:20px;cursor:pointer;display:flex;flex-direction:column;border-style:\${rec?'solid':'dashed'};border-color:\${rec?'#B68328':'var(--border)'};opacity:\${rec?'1':'0.85'};" onclick="navigate('/places/\${p.slug}')">
-                <div style="display:flex;justify-content:space-between;align-items:center;">
-                  <div style="width:42px;height:42px;border-radius:999px;display:flex;align-items:center;justify-content:center;background:\${rec?'var(--pine-soft)':'var(--bg-muted)'};border:1.5px solid \${rec?'var(--pine)':'var(--border)'};">
-                    \${sealSvg(Boolean(rec))}
+              <div class="card" style="padding:20px;cursor:pointer;display:flex;flex-direction:column;border-style:\${rec?'solid':'dashed'};border-color:\${rec?'#B68328':'var(--border)'};opacity:\${rec?'1':'0.9'};" onclick="navigate('/places/\${p.slug}')">
+                <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;">
+                  <div class="badge-medallion \${rec ? 'unlocked' : 'locked'}">
+                    <img src="\${esc(getBadgeUrl(p))}" alt="\${esc(tObj(p.stamp,'titleBg','titleEn'))}" loading="lazy" />
+                    <span class="badge-corner" style="background:\${rec?'var(--pine)':'var(--bg-muted)'};color:\${rec?'#FFF':'var(--ink-muted)'};">\${rec ? '✓' : '🔒'}</span>
                   </div>
-                  <span class="pill \${rec?'pill-pine':'pill-muted'}">\${rec ? (rec.gps ? t.qrGpsVerifiedBadge : t.qrVerifiedBadge) : t.lockedStatus}</span>
+                  <div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px;">
+                    <span class="pill \${rec?'pill-pine':'pill-muted'}">\${rec ? (rec.gps ? t.qrGpsVerifiedBadge : t.qrVerifiedBadge) : t.lockedStatus}</span>
+                    \${rec ? \`<button class="chip \${isAvatar ? 'active' : ''}" style="font-size:11px;padding:4px 10px;" onclick="setProfileBadge('\${esc(p.slug)}', event)">\${esc(isAvatar ? t.activeProfileBtn : t.setAsProfileBtn)}</button>\` : ""}
+                  </div>
                 </div>
-                <h3 style="margin-top:14px;font-size:19px;">\${esc(tObj(p.stamp,'titleBg','titleEn'))}</h3>
+                <h3 style="margin-top:14px;font-size:18px;">\${esc(tObj(p.stamp,'titleBg','titleEn'))}</h3>
                 <p style="font-size:13px;color:var(--ink-muted);margin:6px 0 0;">\${esc(tObj(p,'nameBg','nameEn'))}</p>
                 <div style="margin-top:auto;padding-top:12px;display:flex;justify-content:space-between;font-size:12px;color:var(--ink-muted);">
                   <span style="font-weight:600;color:var(--rose);">\${t.viewPlace} →</span>
@@ -4039,7 +4303,10 @@ const APP_HTML = `<!doctype html>
             return \`
               <div id="plaque-\${esc(item.slug)}" class="card qr-plaque" data-search="\${esc(hay)}" style="padding:18px;display:\${hidden ? 'none' : 'flex'};flex-direction:column;gap:10px;text-align:center;">
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
-                  <span class="pill pill-rose">\${esc(item.code)}</span>
+                  <div style="display:flex;align-items:center;gap:6px;">
+                    <img src="\${esc(item.badgeUrl || '/icon.svg')}" alt="" style="width:28px;height:28px;border-radius:999px;object-fit:cover;border:1.5px solid var(--border);background:#FDF6F0;" />
+                    <span class="pill pill-rose">\${esc(item.code)}</span>
+                  </div>
                   <span class="no-print" style="font-size:12px;color:var(--ink-muted);">\${item.scanCount} \${esc(a.scansUnit)}</span>
                 </div>
                 <div class="qr-plaque-head">\${esc(a.plaqueHead)}</div>
@@ -4217,9 +4484,14 @@ const APP_HTML = `<!doctype html>
         const placeName = placeObj ? tObj(placeObj, "nameBg", "nameEn") : targetSlug;
         if (res.ok && data.valid) {
           if (Array.isArray(data.passport)) state.passport = data.passport;
+          if (!data.already) {
+            localStorage.setItem(PROFILE_BADGE_KEY, targetSlug);
+          }
           lastStampBanner = {
             status: data.already ? "already" : "unlocked",
+            slug: targetSlug,
             placeName,
+            badgeUrl: getBadgeUrl(placeObj),
             gpsVerified: Boolean(data.gpsVerified),
             distanceM: data.distanceM,
           };
@@ -4304,7 +4576,7 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    if (pathname.startsWith("/images/") || pathname.startsWith("/photos/") || pathname.startsWith("/vendor/")) {
+    if (pathname.startsWith("/images/") || pathname.startsWith("/photos/") || pathname.startsWith("/vendor/") || pathname.startsWith("/badges/")) {
       if (req.method !== "GET" && req.method !== "HEAD") {
         res.writeHead(405, SECURITY_HEADERS);
         res.end("Method not allowed");
@@ -4624,6 +4896,7 @@ const server = http.createServer(async (req, res) => {
             nameBg: p.nameBg,
             nameEn: p.nameEn,
             addressBg: p.addressBg,
+            badgeUrl: sanitizePlace(p).badgeUrl,
             code: p.stamp.code,
             titleBg: p.stamp.titleBg,
             scanCount: p.stamp.scanCount,
