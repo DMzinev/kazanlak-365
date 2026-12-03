@@ -1326,7 +1326,7 @@ const APP_HTML = `<!doctype html>
     header {
       position: sticky;
       top: 0;
-      z-index: 20;
+      z-index: 950;
       background: rgba(250, 247, 242, 0.96);
       border-bottom: 1px solid var(--border);
       backdrop-filter: blur(8px);
@@ -1460,7 +1460,9 @@ const APP_HTML = `<!doctype html>
     .map-canvas {
       background: #E9EFE7; border: 1px solid var(--border); border-radius: 16px;
       overflow: hidden; min-height: 520px; height: 520px; position: relative;
+      isolation: isolate; z-index: 1;
     }
+    #detail-leaflet-map { isolation: isolate; z-index: 1; }
     @media (max-width: 860px) { .map-grid { grid-template-columns: 1fr; } }
     @media (max-width: 900px) { .map-canvas { min-height: 400px; height: 400px; } }
     .k365-pin-wrap { background: transparent; border: none; }
@@ -1583,6 +1585,7 @@ const APP_HTML = `<!doctype html>
       }
       .qr-svg-box { border: none !important; padding: 6px !important; }
       .qr-svg-box svg { width: 160px !important; height: 160px !important; }
+      .qr-plaque { display: flex !important; }
       body.printing-one .admin-grid { grid-template-columns: 1fr !important; max-width: 440px; margin: 20px auto !important; }
       body.printing-one .qr-plaque:not(.print-selected) { display: none !important; }
     }
@@ -1785,6 +1788,8 @@ const APP_HTML = `<!doctype html>
         roundTripLabel: "кръгово общо",
         navThisLegBtn: "Навигирай етапа ↗",
         gpsRequiredPill: "📍 Изисква GPS на място",
+        qrPhotoChecking: "Проверяване на QR снимката...",
+        qrVerifying: "📍 Проверяване на QR кода и GPS локацията...",
         adm: {
           loginTitle: "Админ вход",
           loginSub: "Влезте с администраторския акаунт за добавяне/редакция/премахване на обекти, демо GPS настройки и печат на физически QR табели.",
@@ -1969,6 +1974,8 @@ const APP_HTML = `<!doctype html>
         roundTripLabel: "full loop",
         navThisLegBtn: "Navigate leg ↗",
         gpsRequiredPill: "📍 On-site GPS required",
+        qrPhotoChecking: "Scanning QR photo...",
+        qrVerifying: "📍 Verifying QR code and GPS location...",
         adm: {
           loginTitle: "Admin Login",
           loginSub: "Sign in with the admin account to add/edit/remove places, configure presentation demo GPS, and print QR plaques.",
@@ -3041,7 +3048,7 @@ const APP_HTML = `<!doctype html>
           \${activeSingle ? \`
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
               <a class="btn btn-gmaps" target="_blank" rel="noopener" href="\${buildRouteGoogleMapsUrl(activeStops)}">🧭 \${t.driveFullRoute} ↗</a>
-              <button class="btn btn-secondary" onclick="shareLink('\${esc(tObj(activeSingle,'nameBg','nameEn'))}', location.href, this)">📤 \${t.shareBtn}</button>
+              <button class="btn btn-secondary" data-title="\${esc(tObj(activeSingle,'nameBg','nameEn'))}" onclick="shareLink(this.dataset.title, location.href, this)">📤 \${t.shareBtn}</button>
             </div>
           \` : ""}
         </div>
@@ -3262,7 +3269,7 @@ const APP_HTML = `<!doctype html>
             <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;border-top:1px solid var(--border);padding-top:16px;">
               <a class="btn btn-gmaps" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=\${p.lat},\${p.lng}&dir_action=navigate">🧭 \${t.directions} ↗</a>
               <a class="btn btn-secondary" target="_blank" rel="noopener" href="https://waze.com/ul?ll=\${p.lat},\${p.lng}&navigate=yes">\${t.wazeBtn} ↗</a>
-              <button class="btn btn-secondary" onclick="shareLink('\${esc(tObj(p,'nameBg','nameEn'))}', location.origin + '/places/\${p.slug}', this)">📤 \${t.shareBtn}</button>
+              <button class="btn btn-secondary" data-title="\${esc(tObj(p,'nameBg','nameEn'))}" data-slug="\${esc(p.slug)}" onclick="shareLink(this.dataset.title, location.origin + '/places/' + this.dataset.slug, this)">📤 \${t.shareBtn}</button>
               \${p.stamp ? \`<span class="pill \${got ? "pill-pine" : "pill-muted"}">\${got ? "✓ " + tObj(p.stamp,'titleBg','titleEn') : t.stampLockedHint}</span>\` : ""}
             </div>
           </div>
@@ -3401,6 +3408,7 @@ const APP_HTML = `<!doctype html>
       if (!file) return;
       const statusEl = document.getElementById("qr-scan-status");
       const t = TEXT[state.lang];
+      showToast(t.qrPhotoChecking);
       try {
         await loadVendorScript("/vendor/jsQR.min.js");
         const img = new Image();
@@ -3431,8 +3439,10 @@ const APP_HTML = `<!doctype html>
           }
         }
         if (statusEl) statusEl.textContent = t.stampInvalid;
+        showToast(t.stampInvalid, "err");
       } catch {
         if (statusEl) statusEl.textContent = t.scannerDenied;
+        showToast(t.scannerDenied, "err");
       }
       if (input) input.value = "";
     }
@@ -4025,7 +4035,7 @@ const APP_HTML = `<!doctype html>
                 <div class="no-print" style="display:flex;gap:6px;flex-wrap:wrap;justify-content:center;">
                   <button class="btn btn-primary" style="padding:7px 11px;font-size:12px;" onclick="downloadPlaquePng(cachedQrItems[\${idx}].slug, cachedQrItems[\${idx}].nameBg, cachedQrItems[\${idx}].addressBg, cachedQrItems[\${idx}].code, cachedQrItems[\${idx}].scanPath)">\${esc(a.pngBtn)}</button>
                   <button class="btn btn-secondary" style="padding:7px 11px;font-size:12px;" onclick="printSinglePlaque('\${esc(item.slug)}')">\${esc(a.printBtn)}</button>
-                  <button class="btn btn-secondary" style="padding:7px 11px;font-size:12px;" onclick="navigate('\${item.scanPath}')">\${esc(a.testBtn)}</button>
+                  <button class="btn btn-secondary" style="padding:7px 11px;font-size:12px;" onclick="navigate('\${item.scanPath}&adm=1')">\${esc(a.testBtn)}</button>
                   <button class="btn btn-secondary" style="padding:7px 10px;font-size:12px;" onclick="navigator.clipboard.writeText(location.origin + '\${item.scanPath}');showToast(TEXT[state.lang].adm.copiedBtn,'ok');">\${esc(a.copyBtn)}</button>
                   <button class="btn btn-secondary" style="padding:7px 10px;font-size:12px;color:var(--royal);" onclick="openEditPlaceModal('\${esc(item.placeId)}')">\${esc(a.editBtn)}</button>
                   <button class="btn btn-secondary" style="padding:7px 10px;font-size:12px;color:var(--rose);" onclick="deletePlace('\${esc(item.placeId)}', cachedQrItems[\${idx}].nameBg)">\${esc(a.deleteBtn)}</button>
@@ -4131,11 +4141,11 @@ const APP_HTML = `<!doctype html>
       if (!navigator.geolocation) return null;
       return new Promise((resolve) => {
         let done = false;
-        const timer = setTimeout(() => { if (!done) { done = true; resolve(null); } }, 4500);
+        const timer = setTimeout(() => { if (!done) { done = true; resolve(null); } }, 6500);
         navigator.geolocation.getCurrentPosition(
           (pos) => { if (!done) { done = true; clearTimeout(timer); resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: pos.coords.accuracy }); } },
           () => { if (!done) { done = true; clearTimeout(timer); resolve(null); } },
-          { enableHighAccuracy: true, timeout: 4200, maximumAge: 30000 }
+          { enableHighAccuracy: true, timeout: 6200, maximumAge: 30000 }
         );
       });
     }
@@ -4157,6 +4167,11 @@ const APP_HTML = `<!doctype html>
       const targetToken = checkinToken || legacyStampToken;
 
       if (targetSlug && targetToken) {
+        renderNav("/passport");
+        const rootEl = document.getElementById("app");
+        if (rootEl) {
+          rootEl.innerHTML = \`<section class="card" style="padding:28px;max-width:520px;margin:28px auto;text-align:center;"><div style="font-size:16px;font-weight:700;">\${esc(TEXT[state.lang].qrVerifying)}</div></section>\`;
+        }
         let challenge = "";
         try {
           const chRes = await fetch("/api/stamps/challenge", {
@@ -4170,7 +4185,8 @@ const APP_HTML = `<!doctype html>
           }
         } catch {}
         const coords = state.strictGpsMode ? await tryGetCoords() : null;
-        const payload = { slug: targetSlug, token: targetToken, challenge, adminTest: state.adminAuthenticated };
+        const isAdminTestClick = Boolean(state.adminAuthenticated && url.searchParams.get("adm") === "1");
+        const payload = { slug: targetSlug, token: targetToken, challenge, adminTest: isAdminTestClick };
         if (coords) {
           payload.lat = coords.lat;
           payload.lng = coords.lng;
