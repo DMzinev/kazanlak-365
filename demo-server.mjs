@@ -1991,7 +1991,7 @@ const APP_HTML = `<!doctype html>
         setAsProfileBtn: "⭐ За профил",
         activeProfileBtn: "✓ Активна профилна",
         activeProfilePrefix: "Профилна значка: ",
-        defaultProfileLabel: "Розата на Казанлък (сканирайте обект за значка)",
+        defaultProfileLabel: "Дигитален туристически паспорт (сканирайте обект за значка)",
         stampUnlockedProfileHint: "Значката е отключена и зададена като профилна снимка на Казанлък 365!",
         adm: {
           loginTitle: "Админ вход",
@@ -2184,7 +2184,7 @@ const APP_HTML = `<!doctype html>
         setAsProfileBtn: "⭐ Set as avatar",
         activeProfileBtn: "✓ Active avatar",
         activeProfilePrefix: "Profile badge: ",
-        defaultProfileLabel: "Kazanlak Rose (unlock a place for custom badge)",
+        defaultProfileLabel: "Digital Tourist Passport (scan a landmark to earn a badge)",
         stampUnlockedProfileHint: "Badge unlocked and set as your Kazanlak 365 profile picture!",
         adm: {
           loginTitle: "Admin Login",
@@ -2354,7 +2354,8 @@ const APP_HTML = `<!doctype html>
     const PROFILE_BADGE_KEY = "kazanlak365_profile_badge";
     const DEFAULT_BRAND_SVG = '<svg width="26" height="26" viewBox="0 0 32 32" fill="none"><circle cx="16" cy="16" r="13.5" stroke="#C69214" stroke-width="1.2" stroke-dasharray="2.5 2"/><path d="M16 7.5C19.2 10 21 12.8 21 15.6C21 18.7 18.8 20.8 16 20.8C13.2 20.8 11 18.7 11 15.6C11 12.8 12.8 10 16 7.5Z" fill="#B31B2C"/><path d="M16 10.6C17.8 12.2 18.6 14 18 15.8C17.5 17.2 16.5 17.8 16 17.8C15.5 17.8 14.5 17.2 14 15.8C13.4 14 14.2 12.2 16 10.6Z" fill="#FCEAEC" opacity="0.55"/><path d="M16 20.8V25.5" stroke="#2B6249" stroke-width="1.8" stroke-linecap="round"/><path d="M16 23.2C18 22 19.8 22.3 20.5 23.8C19 24.7 17.4 24.4 16 23.2Z" fill="#2B6249"/><path d="M16 23.2C14 22 12.2 22.3 11.5 23.8C13 24.7 14.6 24.4 16 23.2Z" fill="#2B6249"/></svg>';
     function getBadgeUrl(place) {
-      return (place && place.badgeUrl) ? place.badgeUrl : "/icon.svg";
+      const u = (place && place.badgeUrl) ? place.badgeUrl : "/icon.svg";
+      return u.startsWith("/badges/") ? u + "?v=2" : u;
     }
     function getActiveProfilePlace() {
       const passport = getPassport();
@@ -3777,8 +3778,8 @@ const APP_HTML = `<!doctype html>
         <section class="card" style="padding:26px;">
           <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:16px;align-items:center;">
             <div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap;">
-              <div class="profile-avatar-ring" title="\${esc(activeProfile ? tObj(activeProfile,'nameBg','nameEn') : t.title)}">
-                \${activeProfile ? \`<img src="\${esc(getBadgeUrl(activeProfile))}" alt="\${esc(tObj(activeProfile,'nameBg','nameEn'))}" style="width:100%;height:100%;object-fit:cover;display:block;" />\` : DEFAULT_BRAND_SVG}
+              <div class="profile-avatar-ring" title="\${esc(activeProfile ? tObj(activeProfile,'nameBg','nameEn') : t.passportTitle)}">
+                \${activeProfile ? \`<img src="\${esc(getBadgeUrl(activeProfile))}" alt="\${esc(tObj(activeProfile,'nameBg','nameEn'))}" style="width:100%;height:100%;object-fit:cover;display:block;" />\` : \`<img src="/images/passport-emblem.png" alt="\${esc(t.passportTitle)}" style="width:100%;height:100%;object-fit:cover;display:block;" />\`}
               </div>
               <div>
                 <h1 style="font-size:30px;">\${t.passportTitle}</h1>
@@ -4304,7 +4305,7 @@ const APP_HTML = `<!doctype html>
               <div id="plaque-\${esc(item.slug)}" class="card qr-plaque" data-search="\${esc(hay)}" style="padding:18px;display:\${hidden ? 'none' : 'flex'};flex-direction:column;gap:10px;text-align:center;">
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
                   <div style="display:flex;align-items:center;gap:6px;">
-                    <img src="\${esc(item.badgeUrl || '/icon.svg')}" alt="" style="width:28px;height:28px;border-radius:999px;object-fit:cover;border:1.5px solid var(--border);background:#FDF6F0;" />
+                    <img src="\${esc(getBadgeUrl(item))}" alt="" style="width:28px;height:28px;border-radius:999px;object-fit:cover;border:1.5px solid var(--border);background:#FDF6F0;" />
                     <span class="pill pill-rose">\${esc(item.code)}</span>
                   </div>
                   <span class="no-print" style="font-size:12px;color:var(--ink-muted);">\${item.scanCount} \${esc(a.scansUnit)}</span>
