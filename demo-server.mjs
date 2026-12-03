@@ -1455,16 +1455,20 @@ const APP_HTML = `<!doctype html>
       background: var(--bg-surface); color: var(--ink); font-size: 14px;
     }
     .map-grid {
-      display: grid; grid-template-columns: 2fr 1fr; gap: 20px; margin-top: 20px;
+      display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(320px, 1fr); gap: 20px; margin-top: 20px; align-items: start;
     }
     .map-canvas {
       background: #E9EFE7; border: 1px solid var(--border); border-radius: 16px;
       overflow: hidden; min-height: 520px; height: 520px; position: relative;
       isolation: isolate; z-index: 1;
     }
+    .route-explorer-card { padding: 22px; margin-top: 16px; }
     #detail-leaflet-map { isolation: isolate; z-index: 1; }
-    @media (max-width: 860px) { .map-grid { grid-template-columns: 1fr; } }
-    @media (max-width: 900px) { .map-canvas { min-height: 400px; height: 400px; } }
+    @media (max-width: 1100px) { .map-canvas { min-height: 430px; height: 430px; } }
+    @media (max-width: 900px) {
+      .map-grid { grid-template-columns: 1fr; }
+      .map-canvas { min-height: 400px; height: 400px; }
+    }
     .k365-pin-wrap { background: transparent; border: none; }
     .leaflet-popup-content-wrapper { border-radius: 14px; padding: 0; overflow: hidden; }
     .leaflet-popup-content { margin: 0; width: 220px !important; }
@@ -1472,10 +1476,10 @@ const APP_HTML = `<!doctype html>
     .meta-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
     @media (max-width: 640px) { .form-grid-2, .meta-grid-2 { grid-template-columns: 1fr; } }
     .field-label { display: block; font-size: 12px; font-weight: 600; color: var(--ink-muted); margin-bottom: 4px; }
-    .leg-pills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+    .leg-pills { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 4px; }
     .leg-pill {
       border: 1px solid var(--border); background: var(--bg-limestone); color: var(--ink);
-      padding: 5px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; cursor: pointer;
+      padding: 5px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 600; cursor: pointer;
     }
     .leg-pill:hover { background: var(--bg-muted); }
     .leg-pill.active-r1 { background: var(--rose); color: #FFF; border-color: var(--rose); }
@@ -1621,6 +1625,15 @@ const APP_HTML = `<!doctype html>
       .nav-links::-webkit-scrollbar { display: none; }
       .nav-btn { white-space: nowrap; flex-shrink: 0; padding: 8px 12px; font-size: 13px; }
       .hero { padding: 20px; gap: 16px; }
+      .route-explorer-card { padding: 14px; margin-top: 12px; }
+      .routes-top-bar h1 { font-size: 24px !important; }
+      .btn-gmaps-top { width: 100%; justify-content: center; padding: 10px 12px; font-size: 13px; white-space: nowrap; }
+      .route-tabs {
+        flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch;
+        scrollbar-width: none; width: 100%; padding-bottom: 2px;
+      }
+      .route-tabs::-webkit-scrollbar { display: none; }
+      .route-tab { white-space: nowrap; flex-shrink: 0; padding: 7px 12px; font-size: 12.5px; }
       .map-canvas { min-height: 340px; height: 340px; }
       .detail-hero-stage { min-height: 220px; max-height: 320px; padding: 12px; }
       .detail-hero-photo { max-height: 296px; }
@@ -3043,17 +3056,17 @@ const APP_HTML = `<!doctype html>
       const isBlue = activeSingle && activeSingle.id === "r2";
 
       return \`
-        <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;align-items:center;">
+        <div class="routes-top-bar" style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;align-items:center;">
           <h1 style="font-size:32px;">\${t.routesTitle}</h1>
           \${activeSingle ? \`
-            <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <a class="btn btn-gmaps" target="_blank" rel="noopener" href="\${buildRouteGoogleMapsUrl(activeStops)}">🧭 \${t.driveFullRoute} ↗</a>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;flex:1 1 auto;justify-content:flex-end;">
+              <a class="btn btn-gmaps btn-gmaps-top" target="_blank" rel="noopener" href="\${buildRouteGoogleMapsUrl(activeStops)}">🧭 \${t.driveFullRoute} ↗</a>
               <button class="btn btn-secondary" data-title="\${esc(tObj(activeSingle,'nameBg','nameEn'))}" onclick="shareLink(this.dataset.title, location.href, this)">📤 \${t.shareBtn}</button>
             </div>
           \` : ""}
         </div>
 
-        <section class="card" style="padding:22px;margin-top:18px;">
+        <section class="card route-explorer-card">
           <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;align-items:center;">
             <div>
               <h2 style="font-size:21px;">\${t.routeExplorerTitle}</h2>
@@ -3118,6 +3131,7 @@ const APP_HTML = `<!doctype html>
                   <span class="pill pill-muted">\${activeSingle.durationMin} \${t.minUnit}</span>
                 </div>
                 <h3 style="font-size:20px;">\${esc(tObj(activeSingle,'nameBg','nameEn'))}</h3>
+                <a class="btn btn-gmaps" style="width:100%;" target="_blank" rel="noopener" href="\${buildRouteGoogleMapsUrl(activeStops)}">🧭 \${t.driveFullRoute} ↗</a>
                 <div style="font-size:12px;color:var(--ink-muted);">\${t.clickStopHint}</div>
                 <div class="leg-pills">
                   <button class="leg-pill \${state.activeLegIdx === -1 ? (isBlue ? 'active-r2' : 'active-r1') : ''}" onclick="selectRouteLeg(-1)">\${t.fullRouteLabel}</button>
@@ -3140,7 +3154,6 @@ const APP_HTML = `<!doctype html>
                     \`).join("")}
                   </div>
                 \`}
-                <a class="btn btn-gmaps" style="margin-top:auto;" target="_blank" rel="noopener" href="\${buildRouteGoogleMapsUrl(activeStops)}">🧭 \${t.driveFullRoute} ↗</a>
               \` : ""}
             </aside>
           </div>
@@ -3991,7 +4004,7 @@ const APP_HTML = `<!doctype html>
             <h2 style="font-size:20px;">\${esc(a.addCardTitle)}</h2>
             \${cachedDeletedCount > 0 ? \`<button class="btn btn-secondary" type="button" style="font-size:12.5px;" onclick="restoreBuiltInPlaces()">\${esc(a.restoreBtn)} (\${cachedDeletedCount})</button>\` : ""}
           </div>
-          <form onsubmit="createPlace(event)" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;">
+          <form onsubmit="createPlace(event)" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%, 240px),1fr));gap:10px;">
             <input class="input" id="np-nameBg" placeholder="\${esc(a.nameBgPh)}" required />
             <input class="input" id="np-nameEn" placeholder="\${esc(a.nameEnPh)}" required />
             <select class="input" id="np-kind"><option value="landmark">\${esc(a.kindLandmark)}</option><option value="event">\${esc(a.kindEvent)}</option><option value="producer">\${esc(a.kindProducer)}</option></select>
@@ -4003,8 +4016,10 @@ const APP_HTML = `<!doctype html>
             <input class="input" id="np-bestBg" placeholder="\${esc(a.bestBgPh)}" />
             <input class="input" id="np-bestEn" placeholder="\${esc(a.bestEnPh)}" />
             <input class="input" id="np-imageUrl" placeholder="\${esc(a.imgPlaceholder)}" />
-            <input class="input" id="np-lat" type="number" step="0.0001" value="42.6210" required />
-            <input class="input" id="np-lng" type="number" step="0.0001" value="25.3940" required />
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+              <input class="input" id="np-lat" type="number" step="0.0001" value="42.6210" style="width:100%;min-width:0;" required />
+              <input class="input" id="np-lng" type="number" step="0.0001" value="25.3940" style="width:100%;min-width:0;" required />
+            </div>
             <div style="grid-column:1/-1;display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
               <button class="btn btn-primary" type="submit">\${esc(a.addSubmitBtn)}</button>
               <button class="btn btn-secondary" type="button" onclick="fillGpsInputs('np-lat','np-lng','np-err')">\${esc(a.myLocationBtn)}</button>
