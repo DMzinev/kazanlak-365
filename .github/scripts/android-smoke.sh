@@ -38,9 +38,13 @@ done
 check "https App Link verified (assetlinks.json)" "[ $verified = 1 ]"
 
 adb shell am start -W -a android.intent.action.VIEW -d "https://kazanlak-365.onrender.com/places/$place" | tee /tmp/applink.txt
-sleep 25
-check "https link handled by app" "adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | grep -q $pkg"
-adb exec-out screencap -p > shots/3-app-link.png
+check "https link handled by app" "grep -q 'Activity: $pkg' /tmp/applink.txt"
+# Cold start: poll until the place page has rendered.
+for _ in $(seq 1 10); do
+  sleep 3
+  adb exec-out screencap -p > shots/3-app-link.png
+  same shots/2-custom-scheme.png shots/3-app-link.png && break
+done
 check "https link (cold start) shows the same place page" "same shots/2-custom-scheme.png shots/3-app-link.png"
 
 check "still running after links" "adb shell pidof $pkg >/dev/null"
