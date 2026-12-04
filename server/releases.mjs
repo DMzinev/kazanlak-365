@@ -147,13 +147,28 @@ export function createReleaseService(opts = {}) {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 7000);
     try {
-      const res = await fetch(apiUrl, {
+      let res = await fetch(apiUrl, {
         headers: buildHeaders(),
         signal: ctrl.signal,
       });
+
+      let rel = null;
+      let checkedPrereleases = false;
+      if (res.status === 404 && /\/releases\/latest$/.test(apiUrl)) {
+        checkedPrereleases = true;
+        res = await fetch(apiUrl.replace(/\/latest$/, "?per_page=100"), {
+          headers: buildHeaders(),
+          signal: ctrl.signal,
+        });
+        if (res.ok) {
+          const releases = await res.json();
+          if (!Array.isArray(releases)) throw new Error("Invalid GitHub releases response");
+          rel = releases.find((release) => release && release.prerelease && !release.draft) || null;
+        }
+      }
       clearTimeout(timer);
 
-      if (res.status === 404) {
+      if (res.status === 404 || (res.ok && checkedPrereleases && !rel)) {
         const snapshot = {
           available: false,
           status: "coming_soon",
@@ -179,7 +194,7 @@ export function createReleaseService(opts = {}) {
         throw new Error(`GitHub Releases API HTTP ${res.status}`);
       }
 
-      const rel = await res.json();
+      if (!rel) rel = await res.json();
       const assets = Array.isArray(rel.assets) ? rel.assets : [];
       const sumsAsset = assets.find((a) => String(a.name || "") === "SHA256SUMS.txt");
       const latestJsonAsset = assets.find((a) => String(a.name || "") === "latest.json");

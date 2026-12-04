@@ -104,6 +104,19 @@ fn k365_get_runtime_info(app: AppHandle) -> RuntimeInfo {
 }
 
 #[tauri::command]
+fn k365_get_current_deep_links(app: AppHandle) -> Result<Vec<String>, String> {
+    app.deep_link()
+        .get_current()
+        .map(|urls| {
+            urls.unwrap_or_default()
+                .into_iter()
+                .map(|url| url.to_string())
+                .collect()
+        })
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 fn k365_open_external(app: AppHandle, url: String) -> Result<(), String> {
     if !is_allowed_external_url(&url) {
         return Err("URL scheme is not permitted".to_string());
@@ -234,6 +247,32 @@ async fn k365_check_update(app: AppHandle) -> UpdateCheckResult {
     }
 }
 
+#[tauri::command]
+async fn k365_install_update(app: AppHandle) -> Result<(), String> {
+    #[cfg(desktop)]
+    {
+        let update = app
+            .updater()
+            .map_err(|e| e.to_string())?
+            .check()
+            .await
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| "No update available".to_string())?;
+        log::info!("Installing Kazanlak 365 update {}", update.version);
+        update
+            .download_and_install(|_chunk, _total| {}, || {})
+            .await
+            .map_err(|e| e.to_string())?;
+        // Windows installers exit the app themselves; other platforms need a relaunch.
+        app.restart();
+    }
+    #[cfg(not(desktop))]
+    {
+        let _ = app;
+        Err("Desktop updater not enabled on this platform".to_string())
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let prev_hook = std::panic::take_hook();
@@ -285,12 +324,14 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             k365_get_runtime_info,
+            k365_get_current_deep_links,
             k365_open_external,
             k365_save_file,
             k365_store_get,
             k365_store_set,
             k365_store_remove,
             k365_check_update,
+            k365_install_update,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Kazanlak 365 application");

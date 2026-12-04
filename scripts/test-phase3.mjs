@@ -14,7 +14,7 @@ const APP_PORT = 3299;
 const BASE_URL = `http://127.0.0.1:${APP_PORT}`;
 const MOCK_URL = `http://127.0.0.1:${MOCK_PORT}`;
 
-let mockMode = "not_found"; // "not_found" | "ready" | "rate_limit"
+let mockMode = "not_found"; // "not_found" | "ready" | "stable" | "rate_limit"
 
 function startMockGitHub() {
   const shaBody = [
@@ -48,10 +48,12 @@ function startMockGitHub() {
 
   const mockSrv = http.createServer((req, res) => {
     const u = new URL(req.url || "/", MOCK_URL);
-    if (u.pathname === "/repos/DMzinev/kazanlak-365/releases/latest") {
+    if (u.pathname === "/repos/DMzinev/kazanlak-365/releases/latest" ||
+        u.pathname === "/repos/DMzinev/kazanlak-365/releases") {
+      const list = u.pathname.endsWith("/releases");
       if (mockMode === "not_found") {
-        res.writeHead(404, { "Content-Type": "application/json" });
-        res.end(JSON.stringify({ message: "Not Found" }));
+        res.writeHead(list ? 200 : 404, { "Content-Type": "application/json" });
+        res.end(JSON.stringify(list ? [] : { message: "Not Found" }));
         return;
       }
       if (mockMode === "rate_limit") {
@@ -59,10 +61,16 @@ function startMockGitHub() {
         res.end(JSON.stringify({ message: "API rate limit exceeded" }));
         return;
       }
+      if (!list && mockMode !== "stable") {
+        res.writeHead(404, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ message: "Not Found" }));
+        return;
+      }
       res.writeHead(200, { "Content-Type": "application/json" });
-      res.end(
-        JSON.stringify({
-          tag_name: "v2.0.0-beta.1",
+      const release = {
+          tag_name: list ? "v2.0.0-beta.1" : "v2.0.0",
+          prerelease: list,
+          draft: false,
           name: "Казанлък 365 (v2.0.0-beta.1)",
           html_url: "https://github.com/DMzinev/kazanlak-365/releases/tag/v2.0.0-beta.1",
           published_at: "2026-12-04T12:00:00Z",
@@ -113,8 +121,8 @@ function startMockGitHub() {
               browser_download_url: `${MOCK_URL}/files/latest.json`,
             },
           ],
-        })
-      );
+        };
+      res.end(JSON.stringify(list ? [{ draft: true, prerelease: true }, release] : release));
       return;
     }
     if (u.pathname === "/files/SHA256SUMS.txt") {
@@ -247,6 +255,12 @@ async function run() {
 
     const updCur = await fetch(`${BASE_URL}/api/releases/tauri-update/windows/x86_64/2.0.0`);
     assert.equal(updCur.status, 204);
+
+    // A published stable release takes precedence over prereleases.
+    await sleep(1100);
+    mockMode = "stable";
+    const stable = await (await fetch(`${BASE_URL}/api/releases/latest`)).json();
+    assert.equal(stable.tagName, "v2.0.0");
 
     // Scenario C: Rate limit fallback preserves stale cache cleanly without 500
     await sleep(1100);

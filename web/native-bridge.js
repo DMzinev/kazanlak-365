@@ -95,7 +95,7 @@
       })
     );
 
-    // Listen for custom deep-link events (kazanlak365://...)
+    // Listen before reading the launch URL so links opened during startup are not lost.
     try {
       if (window.__TAURI__?.event?.listen) {
         await window.__TAURI__.event.listen("k365-deep-link", (ev) => {
@@ -105,8 +105,14 @@
           }
         });
       }
+      const urls = await tauriInvoke("k365_get_current_deep_links");
+      for (const url of urls || []) {
+        if (typeof window.handleNativeDeepLink === "function") {
+          window.handleNativeDeepLink(String(url));
+        }
+      }
     } catch (err) {
-      recordDiagnostic("deepLinkListen", err);
+      recordDiagnostic("deepLinkInit", err);
     }
 
     // Intercept external links (target="_blank", tel:, mailto:, waze://) for OS handler
@@ -318,6 +324,19 @@
     }
   }
 
+  async function installAppUpdate() {
+    if (!isNative() || !hasTauriCore()) {
+      return { ok: false, note: "Web mode" };
+    }
+    try {
+      await tauriInvoke("k365_install_update");
+      return { ok: true };
+    } catch (err) {
+      recordDiagnostic("installAppUpdate", err);
+      return { ok: false, note: String(err?.message || err) };
+    }
+  }
+
   function hapticTick() {
     try {
       if (isNative() && window.__TAURI__?.haptics?.impactFeedback) {
@@ -361,6 +380,7 @@
     secureSet,
     secureRemove,
     checkAppUpdate,
+    installAppUpdate,
     hapticTick,
     recordDiagnostic,
     getDiagnostics,
