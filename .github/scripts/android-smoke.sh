@@ -20,6 +20,16 @@ sleep 25
 check "app running after launch" "adb shell pidof $pkg >/dev/null"
 adb exec-out screencap -p > shots/1-launch.png
 
+# Exercise a real tap: deep links alone do not prove that inline navigation works.
+adb shell input tap 100 75
+sleep 5
+adb exec-out screencap -p > shots/1-map-tap.png
+check "tapping Map changes the screen" "differs shots/1-launch.png shots/1-map-tap.png"
+adb shell input tap 45 75
+sleep 5
+adb exec-out screencap -p > shots/1-return-home.png
+check "tapping Discover returns home" "same shots/1-launch.png shots/1-return-home.png"
+
 adb shell am start -W -a android.intent.action.VIEW -d "kazanlak365://places/$place" $pkg | tee /tmp/deeplink.txt
 check "custom scheme link opens app" "grep -q 'Status: ok' /tmp/deeplink.txt"
 sleep 8

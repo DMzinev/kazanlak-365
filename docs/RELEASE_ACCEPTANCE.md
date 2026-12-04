@@ -29,7 +29,7 @@ published or the server code changes.
 | macOS `.dmg` | Mount, copy to Applications, launch (alive 20 s) | Job step green |
 | Linux `.deb` | Install on Ubuntu 22.04 and 24.04, launch with a full-size app window, remove | `PASS deb window shown` |
 | Linux `.AppImage` | Launch on Ubuntu 22.04 and 24.04 with a full-size app window | `PASS appimage window shown` |
-| Android `.apk` | Install on Android 14 emulator, launch, `kazanlak365://` place link opens the place page (warm start), verified https App Link opens the same page from a cold start, no app crash | `.github/scripts/android-smoke.sh` exits 0 |
+| Android `.apk` | Install on Android 14 emulator, launch, tap Map and return home, `kazanlak365://` place link opens the place page (warm start), verified https App Link opens the same page from a cold start, no app crash | `.github/scripts/android-smoke.sh` exits 0 |
 
 Every installer is downloaded through the public `/download/...` links, the same way
 a visitor gets it. Screenshots are uploaded as workflow artifacts.
@@ -68,3 +68,7 @@ These need real hardware (GPS, camera) and cannot be automated for free.
 - After a shared link opens the app, Android BACK returns to the app that sent the link.
   This is normal Android behaviour.
 - iOS uses the Safari web app (`/download/ios`). There is no native iOS build.
+- Native builds allow inline event handlers through `script-src-attr` because the
+  shared interface currently uses them. Tauri's script hashes otherwise disable
+  the buttons; this exception permits injected event handlers as well, so removing
+  inline handlers is the longer-term security improvement.
