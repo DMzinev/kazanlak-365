@@ -81,7 +81,7 @@ Each Android build prints the APK signing certificate's SHA-256 fingerprint to t
 
 ## 5. Cutting First Release Tag & Remaining Roadmap
 1. Set `TAURI_SIGNING_PRIVATE_KEY` in GitHub Secrets.
-2. Set `src-tauri/tauri.conf.json` to the exact prerelease version and verify all platform builds before publishing. The workflow rejects a tag that does not match that version or the checked-out commit. This branch is already set to `2.0.0-beta.1`.
+2. Set `src-tauri/tauri.conf.json` to the exact prerelease version and verify all platform builds before publishing. The workflow rejects a tag that does not match that version or the checked-out commit. `main` is set to `2.0.0`; bump to the next version (for example `2.0.1`) before the next tag.
 3. Push pre-release tag:
    ```powershell
    git tag v2.0.0-beta.1
