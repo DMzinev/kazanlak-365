@@ -129,6 +129,7 @@ const TEXT = {
     errClearCache: "Изчисти кеша",
     errCopyDiag: "Копирай код на грешката",
     errCopiedDiag: "Кодът е копиран!",
+    downloadApp: "⬇ Изтегли приложението",
     adm: {
       loginTitle: "Админ вход",
       loginSub: "Влезте с администраторския акаунт за добавяне/редакция/премахване на обекти, демо GPS настройки и печат на физически QR табели.",
@@ -341,6 +342,7 @@ const TEXT = {
     errClearCache: "Clear Cache",
     errCopyDiag: "Copy Error ID",
     errCopiedDiag: "Diagnostic ID copied!",
+    downloadApp: "⬇ Download App",
     adm: {
       loginTitle: "Admin Login",
       loginSub: "Sign in with the admin account to add/edit/remove places, configure presentation demo GPS, and print QR plaques.",
@@ -614,6 +616,11 @@ function renderNav(pathname) {
   document.getElementById("footer-note").textContent = t.footerNote;
   const footerAdmin = document.querySelector("footer button");
   if (footerAdmin) footerAdmin.textContent = t.adminPortal;
+  const footerDl = document.getElementById("footer-download-link");
+  if (footerDl) {
+    footerDl.textContent = t.downloadApp;
+    footerDl.style.display = window.K365Bridge && window.K365Bridge.isNative() ? "none" : "";
+  }
   document.getElementById("btn-bg").className = "lang-btn" + (state.lang === "bg" ? " active" : "");
   document.getElementById("btn-en").className = "lang-btn" + (state.lang === "en" ? " active" : "");
 

@@ -65,8 +65,11 @@ self.addEventListener("fetch", (event) => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
 
-  // Never intercept or cache API endpoints
-  if (url.origin === location.origin && url.pathname.startsWith("/api/")) {
+  // Never intercept or cache API or /download redirect endpoints
+  if (
+    url.origin === location.origin &&
+    (url.pathname.startsWith("/api/") || url.pathname === "/download" || url.pathname.startsWith("/download/"))
+  ) {
     return;
   }
 

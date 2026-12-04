@@ -25,7 +25,7 @@ async function main() {
   assert.equal(stateRes.status, 200);
   assert.equal(stateRes.headers.get("access-control-allow-origin"), TAURI_ORIGIN);
   const stateJson = await stateRes.json();
-  assert.equal(stateJson.serverVersion, "2.0.0-phase1");
+  assert.ok(String(stateJson.serverVersion || "").startsWith("2.0.0"), `Unexpected serverVersion: ${stateJson.serverVersion}`);
   assert.equal(stateJson.places.length, 34);
   assert.equal(stateJson.routes.length, 2);
 

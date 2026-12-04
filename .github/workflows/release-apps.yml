@@ -1,0 +1,262 @@
+name: Build & Publish Kazanlak 365 Releases (€0 Multi-OS + Android)
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v2.0.0-beta.1)"
+        required: true
+        default: "v2.0.0-beta.1"
+
+permissions:
+  contents: write
+
+jobs:
+  create-release:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Determine tag and create GitHub Release
+        id: meta
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}"
+          VER="${TAG#v}"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+
+          PRERELEASE_FLAG=""
+          if [[ "$TAG" == *-* ]]; then
+            PRERELEASE_FLAG="--prerelease"
+          fi
+
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" \
+              --title "Казанлък 365 ($TAG)" \
+              --notes "Free (€0) direct release builds for Windows, Android, macOS, and Linux. Verify integrity via SHA256SUMS.txt." \
+              $PRERELEASE_FLAG
+          fi
+
+  build-desktop:
+    needs: create-release
+    fail-fast: false
+    strategy:
+      matrix:
+        include:
+          - platform: windows-latest
+            args: "--bundles nsis,msi"
+            targets: ""
+          - platform: macos-latest
+            args: "--target universal-apple-darwin"
+            targets: "aarch64-apple-darwin,x86_64-apple-darwin"
+          - platform: ubuntu-22.04
+            args: "--bundles appimage,deb"
+            targets: ""
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.targets }}
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "./src-tauri -> target"
+
+      - name: Build static web bundle
+        run: node scripts/build-web-bundle.mjs
+
+      - name: Build & Upload Tauri Desktop Bundles
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          tagName: ${{ needs.create-release.outputs.tag }}
+          releaseName: "Казанлък 365 (${{ needs.create-release.outputs.tag }})"
+          releaseDraft: false
+          args: ${{ matrix.args }}
+
+  build-android:
+    needs: create-release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android NDK 27 & Build-Tools 34
+        run: |
+          yes | sdkmanager "ndk;27.0.11902837" "build-tools;34.0.0" "platforms;android-34" >/dev/null
+
+      - name: Setup Rust with Android targets
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: "aarch64-linux-android,armv7-linux-androideabi"
+
+      - name: Install Tauri CLI v2
+        run: |
+          mkdir -p "$HOME/.cargo/bin"
+          curl -fsSL "https://github.com/tauri-apps/tauri/releases/download/tauri-cli-v2.13.0/cargo-tauri-x86_64-unknown-linux-gnu.tgz" -o /tmp/cargo-tauri.tgz
+          tar -xzf /tmp/cargo-tauri.tgz -C "$HOME/.cargo/bin"
+          rm -f /tmp/cargo-tauri.tgz
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "./src-tauri -> target"
+
+      - name: Prepare static bundle & enable Android cdylib crate-type
+        run: |
+          node scripts/build-web-bundle.mjs
+          node -e '
+            const fs = require("fs");
+            const p = "src-tauri/Cargo.toml";
+            const s = fs.readFileSync(p, "utf8");
+            fs.writeFileSync(p, s.replace("crate-type = [\"rlib\"]", "crate-type = [\"staticlib\", \"cdylib\", \"rlib\"]"));
+          '
+
+      - name: Initialize Tauri Android & inject runtime permissions
+        env:
+          NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.0.11902837
+        run: |
+          cargo tauri android init --ci
+          node -e '
+            const fs = require("fs");
+            const manifest = "src-tauri/gen/android/app/src/main/AndroidManifest.xml";
+            let xml = fs.readFileSync(manifest, "utf8");
+            const perms = [
+              "android.permission.INTERNET",
+              "android.permission.ACCESS_FINE_LOCATION",
+              "android.permission.ACCESS_COARSE_LOCATION",
+              "android.permission.CAMERA"
+            ];
+            for (const p of perms) {
+              if (!xml.includes(p)) {
+                xml = xml.replace("<application", `    <uses-permission android:name="${p}" />\n    <application`);
+              }
+            }
+            fs.writeFileSync(manifest, xml, "utf8");
+          '
+
+      - name: Build Android Release APK (aarch64)
+        env:
+          NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.0.11902837
+        run: |
+          cargo tauri android build --apk --target aarch64
+
+      - name: Align, Sign (€0 Keystore or Secret) & Upload Android APK
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          TAG="${{ needs.create-release.outputs.tag }}"
+          VER="${{ needs.create-release.outputs.version }}"
+          RAW_APK=$(find src-tauri/gen/android/app/build/outputs/apk -type f -name "*.apk" | head -n 1)
+          if [ -z "$RAW_APK" ]; then
+            echo "No APK produced by cargo tauri android build" >&2
+            exit 1
+          fi
+
+          mkdir -p /tmp/k365-apk
+          ALIGNED="/tmp/k365-apk/aligned.apk"
+          OUT_APK="/tmp/k365-apk/Kazanlak-365_${VER}_android-arm64.apk"
+
+          "${ANDROID_HOME}/build-tools/34.0.0/zipalign" -p -f 4 "$RAW_APK" "$ALIGNED"
+
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > /tmp/k365-apk/release.jks
+            KS="/tmp/k365-apk/release.jks"
+            ALIAS="${ANDROID_KEY_ALIAS:-kazanlak365}"
+            KSPASS="$ANDROID_KEYSTORE_PASSWORD"
+            KEYPASS="${ANDROID_KEY_PASSWORD:-$ANDROID_KEYSTORE_PASSWORD}"
+          else
+            KS="/tmp/k365-apk/selfsigned-free.jks"
+            ALIAS="kazanlak365"
+            KSPASS="kazanlak365-free"
+            KEYPASS="kazanlak365-free"
+            keytool -genkeypair -v -keystore "$KS" -alias "$ALIAS" \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "$KSPASS" -keypass "$KEYPASS" \
+              -dname "CN=Kazanlak 365, O=Kazanlak 365 Guide, L=Kazanlak, C=BG"
+          fi
+
+          "${ANDROID_HOME}/build-tools/34.0.0/apksigner" sign \
+            --ks "$KS" \
+            --ks-key-alias "$ALIAS" \
+            --ks-pass "pass:$KSPASS" \
+            --key-pass "pass:$KEYPASS" \
+            --out "$OUT_APK" \
+            "$ALIGNED"
+
+          "${ANDROID_HOME}/build-tools/34.0.0/apksigner" verify "$OUT_APK"
+          gh release upload "$TAG" "$OUT_APK" --clobber
+
+  publish-checksums:
+    needs: [create-release, build-desktop, build-android]
+    if: ${{ always() && (needs.build-desktop.result == 'success' || needs.build-android.result == 'success') }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Generate and upload SHA256SUMS.txt
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ needs.create-release.outputs.tag }}"
+          mkdir -p /tmp/k365-sums
+          cd /tmp/k365-sums
+          gh release download "$TAG" \
+            --pattern "*.exe" \
+            --pattern "*.msi" \
+            --pattern "*.apk" \
+            --pattern "*.dmg" \
+            --pattern "*.AppImage" \
+            --pattern "*.deb" || true
+          if ls -1 | grep -qE '\.(exe|msi|apk|dmg|AppImage|deb)$'; then
+            sha256sum * > SHA256SUMS.txt
+            cat SHA256SUMS.txt
+            gh release upload "$TAG" SHA256SUMS.txt --clobber
+          else
+            echo "No binary assets found to checksum"
+          fi

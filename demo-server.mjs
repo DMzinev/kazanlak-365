@@ -15,6 +15,7 @@ import {
   timingSafeStringEqual,
   createAuthHelpers,
 } from "./server/cors-auth.mjs";
+import { createReleaseService, renderDownloadPageHtml } from "./server/releases.mjs";
 
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || "0.0.0.0";
@@ -36,6 +37,7 @@ const ADMIN_EMAIL = (process.env.ADMIN_EMAIL || "admin@kazanlak365.bg").toLowerC
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "Kazanlak365!";
 
 const auth = createAuthHelpers({ sessionSecret: SESSION_SECRET, stampSecret: STAMP_SECRET });
+const releaseService = createReleaseService();
 const storeAdapter = createStoreAdapter({
   dataFile: DATA_FILE,
   backupDir: BACKUP_DIR,
@@ -327,7 +329,7 @@ const server = http.createServer(async (req, res) => {
       const payload = {
         ok: true,
         mode: "standalone-demo",
-        serverVersion: "2.0.0-phase1",
+        serverVersion: "2.0.0-phase3",
         region: "Kazanlak Municipality",
         counts: {
           landmarks: store.places.filter((p) => p.kind === "landmark").length,
@@ -353,7 +355,7 @@ const server = http.createServer(async (req, res) => {
       const dl = store.settings?.demoLocation || {};
       const passport = auth.parsePassportCookie(req);
       return sendJson(req, res, 200, {
-        serverVersion: "2.0.0-phase1",
+        serverVersion: "2.0.0-phase3",
         places: store.places.map(sanitizePlace),
         routes: store.routes,
         adminAuthenticated: Boolean(auth.parseSession(req)),
@@ -894,13 +896,90 @@ const server = http.createServer(async (req, res) => {
       return sendJson(req, res, 200, { ok: true, deletedSlug: target.slug });
     }
 
+    if (pathname === "/api/releases/latest" && (req.method === "GET" || req.method === "HEAD")) {
+      const snapshot = await releaseService.getLatestSnapshot();
+      if (req.method === "HEAD") {
+        res.writeHead(200, {
+          "Content-Type": "application/json; charset=utf-8",
+          "Cache-Control": "no-store",
+          ...SECURITY_HEADERS,
+          ...getCorsHeaders(req),
+        });
+        res.end();
+        return;
+      }
+      return sendJson(req, res, 200, snapshot);
+    }
+
+    const updMatch = pathname.match(/^\/api\/releases\/tauri-update\/([^/]+)\/([^/]+)\/([^/]+)$/);
+    if (updMatch && req.method === "GET") {
+      const [, rawTarget, rawArch, rawVer] = updMatch;
+      const result = await releaseService.resolveTauriUpdate(
+        decodeURIComponent(rawTarget),
+        decodeURIComponent(rawArch),
+        decodeURIComponent(rawVer)
+      );
+      if (result.status === 204 || !result.body) {
+        res.writeHead(204, {
+          "Cache-Control": "no-store",
+          ...SECURITY_HEADERS,
+          ...getCorsHeaders(req),
+        });
+        res.end();
+        return;
+      }
+      return sendJson(req, res, 200, result.body);
+    }
+
     if (pathname.startsWith("/api/")) {
       return sendJson(req, res, 404, { error: "Not found" });
     }
 
+    if (
+      (pathname === "/download" || pathname === "/download/" || pathname === "/download/ios") &&
+      (req.method === "GET" || req.method === "HEAD")
+    ) {
+      const snapshot = await releaseService.getLatestSnapshot();
+      const langParam = reqUrl.searchParams.get("lang");
+      const lang = langParam === "en" ? "en" : "bg";
+      const focusOs = pathname === "/download/ios" ? "ios" : (reqUrl.searchParams.get("os") || "");
+      const pending = reqUrl.searchParams.get("pending") === "1";
+      const dlHtml = renderDownloadPageHtml({
+        snapshot,
+        lang,
+        userAgent: req.headers["user-agent"] || "",
+        focusOs,
+        pending,
+      });
+      res.writeHead(200, {
+        "Content-Type": "text/html; charset=utf-8",
+        "Cache-Control": "no-store",
+        ...SECURITY_HEADERS,
+        ...getCorsHeaders(req),
+      });
+      res.end(req.method === "HEAD" ? undefined : dlHtml);
+      return;
+    }
+
+    const dlMatch = pathname.match(/^\/download\/(windows|android|macos|linux)$/);
+    if (dlMatch && (req.method === "GET" || req.method === "HEAD")) {
+      const osName = dlMatch[1];
+      const format = reqUrl.searchParams.get("format") || "";
+      const targetUrl = await releaseService.resolveDownloadUrl(osName, format);
+      const locationUrl = targetUrl || `/download?os=${encodeURIComponent(osName)}&pending=1`;
+      res.writeHead(302, {
+        Location: locationUrl,
+        "Cache-Control": "no-store",
+        ...SECURITY_HEADERS,
+        ...getCorsHeaders(req),
+      });
+      res.end();
+      return;
+    }
+
     const dl = store.settings?.demoLocation || {};
     const initialState = {
-      serverVersion: "2.0.0-phase1",
+      serverVersion: "2.0.0-phase3",
       places: store.places.map(sanitizePlace),
       routes: store.routes,
       adminAuthenticated: Boolean(auth.parseSession(req)),
