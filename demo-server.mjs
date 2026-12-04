@@ -20,6 +20,9 @@ import { createReleaseService, renderDownloadPageHtml } from "./server/releases.
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || "0.0.0.0";
 const ROOT = process.cwd();
+const APP_VERSION = (() => {
+  try { return JSON.parse(fs.readFileSync(path.join(ROOT, "src-tauri", "tauri.conf.json"), "utf8")).version; } catch { return "2.0.1"; }
+})();
 const PUBLIC_DIR = path.resolve(ROOT, "public");
 const WEB_DIR = path.resolve(ROOT, "web");
 const INDEX_HTML_PATH = path.join(WEB_DIR, "index.html");
@@ -335,7 +338,7 @@ const server = http.createServer(async (req, res) => {
       const payload = {
         ok: true,
         mode: "standalone-demo",
-        serverVersion: "2.0.0",
+        serverVersion: APP_VERSION,
         region: "Kazanlak Municipality",
         counts: {
           landmarks: store.places.filter((p) => p.kind === "landmark").length,
@@ -361,7 +364,7 @@ const server = http.createServer(async (req, res) => {
       const dl = store.settings?.demoLocation || {};
       const passport = auth.parsePassportCookie(req);
       return sendJson(req, res, 200, {
-        serverVersion: "2.0.0",
+        serverVersion: APP_VERSION,
         places: store.places.map(sanitizePlace),
         routes: store.routes,
         adminAuthenticated: Boolean(auth.parseSession(req)),
@@ -1000,7 +1003,7 @@ const server = http.createServer(async (req, res) => {
 
     const dl = store.settings?.demoLocation || {};
     const initialState = {
-      serverVersion: "2.0.0",
+      serverVersion: APP_VERSION,
       places: store.places.map(sanitizePlace),
       routes: store.routes,
       adminAuthenticated: Boolean(auth.parseSession(req)),

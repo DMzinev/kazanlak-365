@@ -1,4 +1,4 @@
-name: Build & Publish Kazanlak 365 Releases (€0 Multi-OS + Android)
+name: Build & Publish Kazanlak 365 Releases
 
 on:
   push:
