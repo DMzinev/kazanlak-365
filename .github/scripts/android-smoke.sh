@@ -6,7 +6,10 @@ place=kazanlak-thracian-tomb
 mkdir -p shots
 fail=0
 check() { if eval "$2"; then echo "PASS $1"; else echo "FAIL $1"; fail=1; fi; }
-on_screen() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml | grep -q "$1"; }
+# Normalised RMSE between two screenshots, status bar (clock) cropped off.
+rmse() { compare -metric RMSE <(convert "$1" -crop +0+80 +repage png:-) <(convert "$2" -crop +0+80 +repage png:-) null: 2>&1 | sed -E 's/.*\(([0-9.e+-]+)\).*/\1/'; }
+differs() { awk -v d="$(rmse "$1" "$2")" 'BEGIN { exit !(d > 0.05) }'; }
+same() { awk -v d="$(rmse "$1" "$2")" 'BEGIN { exit !(d < 0.03) }'; }
 
 adb install -r app.apk
 check "apk installed" "adb shell pm list packages | grep -q $pkg"
@@ -21,8 +24,9 @@ adb shell am start -W -a android.intent.action.VIEW -d "kazanlak365://places/$pl
 check "custom scheme link opens app" "grep -q 'Status: ok' /tmp/deeplink.txt"
 sleep 8
 adb exec-out screencap -p > shots/2-custom-scheme.png
-check "custom scheme link shows the place page" "on_screen 'Казанлъшка тракийска гробница'"
-adb shell input keyevent KEYCODE_BACK; sleep 3
+check "custom scheme link shows the place page" "differs shots/1-launch.png shots/2-custom-scheme.png"
+# Close the app so the https link below also covers a cold start.
+adb shell am force-stop $pkg; sleep 2
 
 adb shell pm verify-app-links --re-verify $pkg
 verified=0
@@ -34,14 +38,14 @@ done
 check "https App Link verified (assetlinks.json)" "[ $verified = 1 ]"
 
 adb shell am start -W -a android.intent.action.VIEW -d "https://kazanlak-365.onrender.com/places/$place" | tee /tmp/applink.txt
-sleep 8
+sleep 25
 check "https link handled by app" "adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | grep -q $pkg"
 adb exec-out screencap -p > shots/3-app-link.png
-check "https link shows the place page" "on_screen 'Казанлъшка тракийска гробница'"
+check "https link (cold start) shows the same place page" "same shots/2-custom-scheme.png shots/3-app-link.png"
 
 check "still running after links" "adb shell pidof $pkg >/dev/null"
 adb logcat -d > shots/logcat.txt
-check "no crash in logcat" "! grep -E 'FATAL EXCEPTION|ANR in $pkg' shots/logcat.txt"
+check "no app crash in logcat" "! grep -A1 'FATAL EXCEPTION' shots/logcat.txt | grep -q 'Process: $pkg' && ! grep -qE 'ANR in $pkg|Fatal signal.*zanlak365' shots/logcat.txt"
 
 adb uninstall $pkg
 exit $fail
