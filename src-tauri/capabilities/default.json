@@ -10,7 +10,6 @@
     "dialog:default",
     "fs:default",
     "deep-link:default",
-    "log:default",
-    "updater:default"
+    "log:default"
   ]
 }
