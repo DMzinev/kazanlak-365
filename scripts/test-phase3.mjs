@@ -189,6 +189,12 @@ function startAppServer() {
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// After the cache expires, a ready release is served instantly while it refreshes in the background.
+async function latestAfterRefresh() {
+  const served = await (await fetch(`${BASE_URL}/api/releases/latest`)).json();
+  await sleep(400);
+  return { served, fresh: await (await fetch(`${BASE_URL}/api/releases/latest`)).json() };
+}
 
 async function run() {
   const mockSrv = await startMockGitHub();
@@ -279,13 +285,14 @@ async function run() {
     // A published stable release takes precedence over prereleases.
     await sleep(1100);
     mockMode = "stable";
-    const stable = await (await fetch(`${BASE_URL}/api/releases/latest`)).json();
+    const { served: swr, fresh: stable } = await latestAfterRefresh();
+    assert.equal(swr.tagName, "v2.0.0-beta.1", "expired cache is served without waiting for GitHub");
     assert.equal(stable.tagName, "v2.0.0");
 
     // Scenario C: API rate-limited -> releases feed + release-download URLs (no API quota needed)
     await sleep(1100);
     mockMode = "rate_limit";
-    const relC = await (await fetch(`${BASE_URL}/api/releases/latest`)).json();
+    const relC = (await latestAfterRefresh()).fresh;
     assert.equal(relC.available, true);
     assert.equal(relC.source, "feed");
     assert.equal(relC.tagName, "v2.0.0-beta.1");
@@ -303,7 +310,7 @@ async function run() {
     // Scenario D: API and feed both down -> stale cache preserved cleanly without 500
     await sleep(1100);
     mockMode = "outage";
-    const relD = await (await fetch(`${BASE_URL}/api/releases/latest`)).json();
+    const relD = (await latestAfterRefresh()).fresh;
     assert.equal(relD.available, true);
     assert.equal(relD.stale, true);
 

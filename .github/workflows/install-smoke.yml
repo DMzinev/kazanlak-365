@@ -1,0 +1,162 @@
+name: Install smoke test (published release)
+
+# Downloads every installer exactly as a visitor would (through the public
+# /download links), verifies checksums and updater signatures, then installs,
+# launches and uninstalls the app on clean Windows, macOS, Linux and Android
+# machines. Run manually after each release; see docs/RELEASE_ACCEPTANCE.md.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  SITE: https://kazanlak-365.onrender.com
+
+jobs:
+  release-integrity:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Checksums and updater signatures
+        run: node scripts/verify-release.mjs
+      - name: Updater endpoint offers the latest version
+        run: |
+          latest=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          for t in windows/x86_64 darwin/aarch64 linux/x86_64; do
+            code=$(curl -s -o /tmp/u.json -w '%{http_code}' "$SITE/api/releases/tauri-update/$t/0.0.1")
+            [ "$code" = 200 ] && grep -q "\"version\":\"$latest\"" /tmp/u.json || { echo "FAIL $t: $code $(cat /tmp/u.json)"; exit 1; }
+            code=$(curl -s -o /dev/null -w '%{http_code}' "$SITE/api/releases/tauri-update/$t/$latest")
+            [ "$code" = 204 ] || { echo "FAIL $t up-to-date should be 204, got $code"; exit 1; }
+            echo "PASS updater $t"
+          done
+      - name: Android signer matches assetlinks.json
+        run: |
+          bash .github/scripts/fetch-asset.sh /download/android app.apk
+          signer=$("$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs app.apk \
+            | awk -F': ' '/SHA-256 digest/ {print toupper($2); exit}' | sed 's/../&:/g; s/:$//')
+          curl -fsS "$SITE/.well-known/assetlinks.json" | tee /tmp/al.json
+          grep -q "$signer" /tmp/al.json && echo "PASS signer $signer" || { echo "FAIL signer $signer not in assetlinks"; exit 1; }
+
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download installers
+        run: |
+          bash .github/scripts/fetch-asset.sh /download/windows setup.exe
+          bash .github/scripts/fetch-asset.sh "/download/windows?format=msi" app.msi
+      - name: Setup .exe install, launch, uninstall
+        shell: pwsh
+        run: |
+          Start-Process .\setup.exe -ArgumentList '/S' -Wait
+          $exe = "$env:LOCALAPPDATA\Kazanlak 365\kazanlak-365.exe"
+          if (!(Test-Path $exe)) { throw "not installed at $exe" }
+          $p = Start-Process $exe -PassThru; Start-Sleep 20
+          if ($p.HasExited) { throw "app exited with code $($p.ExitCode)" }
+          "PASS running: $((Get-Process -Id $p.Id).MainWindowTitle)"
+          Stop-Process -Id $p.Id; Start-Sleep 3
+          Start-Process "$env:LOCALAPPDATA\Kazanlak 365\uninstall.exe" -ArgumentList '/S' -Wait; Start-Sleep 5
+          if (Test-Path $exe) { throw "uninstall left the app behind" }
+          "PASS exe install/launch/uninstall"
+      - name: MSI install, launch, uninstall
+        shell: pwsh
+        run: |
+          $r = Start-Process msiexec -ArgumentList '/i app.msi /qn /norestart' -Wait -PassThru
+          if ($r.ExitCode -ne 0) { throw "msi install exit $($r.ExitCode)" }
+          $exe = Get-ChildItem "$env:ProgramFiles\Kazanlak 365\*.exe", "$env:LOCALAPPDATA\Kazanlak 365\*.exe" -ea 0 | Where-Object Name -notlike 'unins*' | Select-Object -First 1
+          if (!$exe) { throw "msi did not install the app" }
+          $p = Start-Process $exe.FullName -PassThru; Start-Sleep 20
+          if ($p.HasExited) { throw "app exited with code $($p.ExitCode)" }
+          Stop-Process -Id $p.Id; Start-Sleep 3
+          $r = Start-Process msiexec -ArgumentList '/x app.msi /qn /norestart' -Wait -PassThru
+          if ($r.ExitCode -ne 0) { throw "msi uninstall exit $($r.ExitCode)" }
+          "PASS msi install/launch/uninstall"
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install from .dmg and launch
+        run: |
+          bash .github/scripts/fetch-asset.sh /download/macos app.dmg
+          mnt=$(hdiutil attach -nobrowse -readonly app.dmg | awk -F'\t' '/\/Volumes\// {print $NF}')
+          cp -R "$mnt/Kazanlak 365.app" /Applications/
+          hdiutil detach "$mnt"
+          xattr -dr com.apple.quarantine "/Applications/Kazanlak 365.app"
+          codesign --verify --deep "/Applications/Kazanlak 365.app" && echo "bundle integrity ok" || echo "note: bundle is unsigned (expected)"
+          open "/Applications/Kazanlak 365.app"
+          sleep 20
+          mkdir -p shots && screencapture -x shots/macos.png || true
+          pgrep -f "Kazanlak 365.app/Contents/MacOS" || { echo "FAIL app not running"; exit 1; }
+          echo "PASS app running"
+          pkill -f "Kazanlak 365.app/Contents/MacOS"; rm -rf "/Applications/Kazanlak 365.app"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots-macos
+          path: shots/
+          if-no-files-found: ignore
+
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download
+        run: |
+          bash .github/scripts/fetch-asset.sh "/download/linux?format=deb" app.deb
+          bash .github/scripts/fetch-asset.sh /download/linux app.AppImage
+          sudo apt-get update -q && sudo apt-get install -yq xvfb imagemagick
+      - name: .deb install, launch, remove
+        run: |
+          sudo apt-get install -yq ./app.deb
+          bin=$(dpkg -L kazanlak-365 | grep '^/usr/bin/' | head -1)
+          xvfb-run -a -s "-screen 0 1280x800x24" bash -c "\"$bin\" & sleep 20; import -window root shots-deb.png; kill -0 \$! && echo PASS deb running" | tee deb.log
+          grep -q "PASS deb running" deb.log
+          sudo apt-get remove -yq kazanlak-365 && ! test -e "$bin" && echo "PASS deb removed"
+      - name: AppImage launch
+        run: |
+          chmod +x app.AppImage
+          xvfb-run -a -s "-screen 0 1280x800x24" bash -c "APPIMAGE_EXTRACT_AND_RUN=1 ./app.AppImage & sleep 25; import -window root shots-appimage.png; kill -0 \$! && echo PASS appimage running" | tee ai.log
+          grep -q "PASS appimage running" ai.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots-${{ matrix.os }}
+          path: shots-*.png
+          if-no-files-found: ignore
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download APK
+        run: bash .github/scripts/fetch-asset.sh /download/android app.apk
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Emulator install, launch, deep links, App Links
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          script: bash .github/scripts/android-smoke.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots-android
+          path: shots/
+          if-no-files-found: ignore
