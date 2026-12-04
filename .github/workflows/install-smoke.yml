@@ -127,7 +127,7 @@ jobs:
         run: |
           sudo apt-get install -yq ./app.deb
           bin=$(dpkg -L kazanlak-365 | grep '^/usr/bin/' | head -1)
-          xvfb-run -a -s "-screen 0 1280x800x24" bash -c "\"$bin\" & sleep 20; xwininfo -root -tree | grep -iE 'kazanlak|казанлък' | head -5; import -window root shots-deb.png; echo \"deb screenshot variance: \$(convert shots-deb.png -format '%[fx:standard_deviation]' info:)\"; kill -0 \$! && echo PASS deb running" | tee deb.log
+          xvfb-run -a -s "-screen 0 1280x800x24" bash -c "\"$bin\" & sleep 20; xwininfo -root -tree | grep -v 'has no name' | head -12; import -window root shots-deb.png; echo \"deb screenshot variance: \$(convert shots-deb.png -format '%[fx:standard_deviation]' info:)\"; kill -0 \$! && echo PASS deb running" | tee deb.log
           grep -q "PASS deb running" deb.log
           sudo apt-get remove -yq kazanlak-365 && ! test -e "$bin" && echo "PASS deb removed"
       - name: AppImage launch
