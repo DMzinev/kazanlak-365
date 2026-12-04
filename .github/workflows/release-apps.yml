@@ -28,9 +28,23 @@ jobs:
         id: meta
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
         run: |
-          TAG="${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}"
+          TAG="$RELEASE_TAG"
           VER="${TAG#v}"
+          node -e '
+            const tag = process.env.RELEASE_TAG;
+            const version = require("./src-tauri/tauri.conf.json").version;
+            if (!/^v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(tag) || tag.slice(1) !== version) {
+              console.error(`Release tag ${tag} must match Tauri version ${version}`);
+              process.exit(1);
+            }
+          '
+          TAG_COMMIT=$(git ls-remote --exit-code origin "refs/tags/$TAG" "refs/tags/$TAG^{}" | tail -n 1 | cut -f 1)
+          if [ "$TAG_COMMIT" != "$(git rev-parse HEAD)" ]; then
+            echo "Release tag $TAG does not point to the checked-out commit" >&2
+            exit 1
+          fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "version=$VER" >> "$GITHUB_OUTPUT"
 
@@ -48,8 +62,8 @@ jobs:
 
   build-desktop:
     needs: create-release
-    fail-fast: false
     strategy:
+      fail-fast: false
       matrix:
         include:
           - platform: windows-latest
@@ -90,6 +104,26 @@ jobs:
       - name: Build static web bundle
         run: node scripts/build-web-bundle.mjs
 
+      # WiX only accepts numeric versions: map X.Y.Z-label.N to MSI version X.Y.Z.N for prereleases.
+      - name: Set MSI version for prerelease builds
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          node -e '
+            const fs = require("fs");
+            const file = "src-tauri/tauri.conf.json";
+            const conf = JSON.parse(fs.readFileSync(file, "utf8"));
+            const m = /^(\d+\.\d+\.\d+)-[0-9A-Za-z-]*?\.?(\d+)$/.exec(conf.version);
+            if (!conf.version.includes("-")) process.exit(0);
+            if (!m || Number(m[2]) > 65535) {
+              console.error(`Cannot derive numeric MSI version from ${conf.version}`);
+              process.exit(1);
+            }
+            conf.bundle.windows.wix = { ...conf.bundle.windows.wix, version: `${m[1]}.${m[2]}` };
+            fs.writeFileSync(file, JSON.stringify(conf, null, 2));
+            console.log(`MSI version: ${m[1]}.${m[2]}`);
+          '
+
       - name: Build & Upload Tauri Desktop Bundles
         uses: tauri-apps/tauri-action@v0
         env:
@@ -100,6 +134,7 @@ jobs:
           tagName: ${{ needs.create-release.outputs.tag }}
           releaseName: "Казанлък 365 (${{ needs.create-release.outputs.tag }})"
           releaseDraft: false
+          updaterJsonPreferNsis: true
           args: ${{ matrix.args }}
 
   build-android:
@@ -213,6 +248,7 @@ jobs:
             KSPASS="$ANDROID_KEYSTORE_PASSWORD"
             KEYPASS="${ANDROID_KEY_PASSWORD:-$ANDROID_KEYSTORE_PASSWORD}"
           else
+            echo "::warning title=Ephemeral Android signing key::ANDROID_KEYSTORE_BASE64 is not set. This APK is signed with a one-off key: users must uninstall before installing future builds, and App Links cannot be verified."
             KS="/tmp/k365-apk/selfsigned-free.jks"
             ALIAS="kazanlak365"
             KSPASS="kazanlak365-free"
@@ -231,7 +267,10 @@ jobs:
             --out "$OUT_APK" \
             "$ALIGNED"
 
-          "${ANDROID_HOME}/build-tools/34.0.0/apksigner" verify "$OUT_APK"
+          "${ANDROID_HOME}/build-tools/34.0.0/apksigner" verify --print-certs "$OUT_APK" | tee /tmp/k365-apk/certs.txt
+          FP=$(grep -m1 "SHA-256 digest" /tmp/k365-apk/certs.txt | awk '{print $NF}' | sed 's/../&:/g;s/:$//' | tr 'a-f' 'A-F')
+          echo "### Android signing certificate" >> "$GITHUB_STEP_SUMMARY"
+          echo "SHA-256 (for ANDROID_CERT_SHA256 / assetlinks.json): \`$FP\`" >> "$GITHUB_STEP_SUMMARY"
           gh release upload "$TAG" "$OUT_APK" --clobber
 
   publish-checksums:
@@ -242,6 +281,7 @@ jobs:
       - name: Generate and upload SHA256SUMS.txt
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
         run: |
           TAG="${{ needs.create-release.outputs.tag }}"
           mkdir -p /tmp/k365-sums

@@ -3074,6 +3074,60 @@ window.handleNativeDeepLink = (rawUrl) => {
   if (target) navigate(target);
 };
 
+const UPDATE_TEXT = {
+  bg: {
+    title: "Налична е нова версия",
+    body: (v) => `Казанлък 365 ${v} е готова за инсталиране. Приложението ще се рестартира.`,
+    install: "Инсталирай и рестартирай",
+    later: "По-късно",
+    installing: "Изтегляне и инсталиране…",
+    failed: "Обновяването не бе успешно. Опитайте отново по-късно.",
+  },
+  en: {
+    title: "A new version is available",
+    body: (v) => `Kazanlak 365 ${v} is ready to install. The app will restart.`,
+    install: "Install & restart",
+    later: "Later",
+    installing: "Downloading and installing…",
+    failed: "Update failed. Please try again later.",
+  },
+};
+const UPDATE_DISMISS_KEY = "k365_update_dismissed";
+
+async function promptDesktopUpdate() {
+  const platform = window.K365Bridge.getPlatform();
+  if (!window.K365Bridge.isNative() || !["windows", "macos", "linux"].includes(platform)) return;
+  const res = await window.K365Bridge.checkAppUpdate();
+  if (!res || !res.available || !res.version) return;
+  try {
+    if (sessionStorage.getItem(UPDATE_DISMISS_KEY) === res.version) return;
+  } catch {}
+  const u = UPDATE_TEXT[state.lang] || UPDATE_TEXT.bg;
+  const card = document.createElement("div");
+  card.className = "update-card";
+  card.setAttribute("role", "dialog");
+  card.setAttribute("aria-live", "polite");
+  card.innerHTML = `<strong>${esc(u.title)}</strong><p>${esc(u.body(res.version))}</p>
+    <div class="update-actions">
+      <button class="btn btn-secondary" data-act="later">${esc(u.later)}</button>
+      <button class="btn btn-primary" data-act="install">${esc(u.install)}</button>
+    </div>`;
+  card.querySelector('[data-act="later"]').onclick = () => {
+    try { sessionStorage.setItem(UPDATE_DISMISS_KEY, res.version); } catch {}
+    card.remove();
+  };
+  card.querySelector('[data-act="install"]').onclick = async (ev) => {
+    ev.currentTarget.disabled = true;
+    card.querySelector("p").textContent = u.installing;
+    const out = await window.K365Bridge.installAppUpdate();
+    if (!out.ok) {
+      card.remove();
+      showToast(u.failed, "err");
+    }
+  };
+  document.body.appendChild(card);
+}
+
 window.K365Bridge.initNative()
   .then(() => {
     const savedLang = window.K365Bridge.secureGet(LANG_KEY);
@@ -3081,6 +3135,11 @@ window.K365Bridge.initNative()
     return loadState();
   })
   .then(() => handleRoute())
+  .then(() => {
+    setTimeout(() => {
+      promptDesktopUpdate().catch((err) => window.K365Bridge.recordDiagnostic("updatePrompt", err));
+    }, 4000);
+  })
   .catch((err) => {
     const diag = window.K365Bridge.recordDiagnostic("boot", err);
     renderFatalBoundary(diag);
