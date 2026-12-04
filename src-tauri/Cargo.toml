@@ -1,6 +1,6 @@
 [package]
 name = "kazanlak-365"
-version = "2.0.1"
+version = "2.0.2"
 description = "Kazanlak 365 regional tourism guide, curated routes, and anti-cheat digital QR passport"
 authors = ["Kazanlak 365"]
 edition = "2021"

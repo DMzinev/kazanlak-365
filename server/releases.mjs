@@ -478,14 +478,14 @@ export function renderDownloadPageHtml({ snapshot, lang = "bg", userAgent = "", 
             note: "This message is normal for newly published apps.",
           },
           android: {
-            desc: "For Android phones and tablets (Android 7 or newer).",
-            primaryBtn: "Download for Android",
+            desc: "Use the guide in your browser, without downloading or changing security settings.",
+            primaryBtn: "Open the guide",
+            altBtn: "Download Android app",
             steps: [
-              "Open the downloaded file from your notifications or the Downloads folder.",
-              "If asked, allow your browser to install apps, then go back.",
-              "Tap “Install”, then “Open”.",
+              "Open the guide in Chrome.",
+              "To keep it on your Home Screen, open Chrome's menu and choose “Add to Home screen” or “Install app”.",
             ],
-            note: "The app is installed directly from this website, not from Google Play.",
+            note: "The optional Android download is not from Google Play and Android may show security checks.",
           },
           macos: {
             desc: "For Mac computers with Apple or Intel processors.",
@@ -557,14 +557,14 @@ export function renderDownloadPageHtml({ snapshot, lang = "bg", userAgent = "", 
             note: "Това съобщение е нормално за нови приложения.",
           },
           android: {
-            desc: "За телефони и таблети с Android 7 или по-нов.",
-            primaryBtn: "Изтегли за Android",
+            desc: "Използвайте пътеводителя в браузъра, без изтегляне или промяна на настройките за сигурност.",
+            primaryBtn: "Отвори пътеводителя",
+            altBtn: "Изтегли приложението за Android",
             steps: [
-              "Отворете изтегления файл от известията или от папка „Изтегляния“.",
-              "Ако бъдете попитани, разрешете на браузъра да инсталира приложения и се върнете назад.",
-              "Натиснете „Инсталиране“, след това „Отваряне“.",
+              "Отворете пътеводителя в Chrome.",
+              "За да го запазите на началния екран, отворете менюто на Chrome и изберете „Добавяне към началния екран“ или „Инсталиране на приложение“.",
             ],
-            note: "Приложението се инсталира директно от този сайт, а не от Google Play.",
+            note: "Приложението за Android е по избор, не е от Google Play и Android може да извърши проверки за сигурност.",
           },
           macos: {
             desc: "За компютри Mac с процесор на Apple или Intel.",
@@ -623,8 +623,10 @@ export function renderDownloadPageHtml({ snapshot, lang = "bg", userAgent = "", 
       altReady = Boolean(altAsset);
     } else if (osKey === "android") {
       primaryAsset = p.android?.primary;
-      primaryHref = "/download/android";
-      primaryReady = Boolean(primaryAsset);
+      primaryHref = "/";
+      primaryReady = true;
+      altHref = "/download/android";
+      altReady = Boolean(primaryAsset);
     } else if (osKey === "macos") {
       primaryAsset = p.macos?.primary;
       primaryHref = "/download/macos";
@@ -641,7 +643,7 @@ export function renderDownloadPageHtml({ snapshot, lang = "bg", userAgent = "", 
       primaryReady = true;
     }
 
-    const size = primaryAsset && primaryAsset.sizeMb > 0 ? ` · ${primaryAsset.sizeMb} MB` : "";
+    const size = osKey !== "android" && primaryAsset && primaryAsset.sizeMb > 0 ? ` · ${primaryAsset.sizeMb} MB` : "";
     const sha = primaryAsset?.sha256 || "";
     const hasAdvanced = Boolean(primaryAsset?.name || (altHref && altReady));
 
