@@ -54,9 +54,10 @@ jobs:
           fi
 
           if ! gh release view "$TAG" >/dev/null 2>&1; then
+            sed "s/__TAG__/$TAG/g" .github/RELEASE_NOTES.md > "$RUNNER_TEMP/notes.md"
             gh release create "$TAG" \
               --title "Казанлък 365 ($TAG)" \
-              --notes "Free (€0) direct release builds for Windows, Android, macOS, and Linux. Verify integrity via SHA256SUMS.txt." \
+              --notes-file "$RUNNER_TEMP/notes.md" \
               $PRERELEASE_FLAG
           fi
 

@@ -14,7 +14,7 @@ const APP_PORT = 3299;
 const BASE_URL = `http://127.0.0.1:${APP_PORT}`;
 const MOCK_URL = `http://127.0.0.1:${MOCK_PORT}`;
 
-let mockMode = "not_found"; // "not_found" | "ready" | "stable" | "rate_limit"
+let mockMode = "not_found"; // "not_found" | "ready" | "stable" | "rate_limit" (API 403, feed OK) | "outage"
 
 function startMockGitHub() {
   const shaBody = [
@@ -56,7 +56,7 @@ function startMockGitHub() {
         res.end(JSON.stringify(list ? [] : { message: "Not Found" }));
         return;
       }
-      if (mockMode === "rate_limit") {
+      if (mockMode === "rate_limit" || mockMode === "outage") {
         res.writeHead(403, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ message: "API rate limit exceeded" }));
         return;
@@ -125,12 +125,23 @@ function startMockGitHub() {
       res.end(JSON.stringify(list ? [{ draft: true, prerelease: true }, release] : release));
       return;
     }
-    if (u.pathname === "/files/SHA256SUMS.txt") {
+    if (u.pathname === "/DMzinev/kazanlak-365/releases.atom" && mockMode === "rate_limit") {
+      res.writeHead(200, { "Content-Type": "application/atom+xml" });
+      res.end(`<?xml version="1.0" encoding="UTF-8"?><feed xmlns="http://www.w3.org/2005/Atom">
+<entry><link rel="alternate" type="text/html" href="https://github.com/DMzinev/kazanlak-365/releases/tag/v2.0.0-beta.1"/></entry>
+<entry><link rel="alternate" type="text/html" href="https://github.com/DMzinev/kazanlak-365/releases/tag/v2.0.0-beta.0"/></entry>
+<entry><link rel="alternate" type="text/html" href="https://github.com/DMzinev/kazanlak-365/releases/tag/v1.1.1"/></entry>
+</feed>`);
+      return;
+    }
+    if (u.pathname === "/files/SHA256SUMS.txt" ||
+        u.pathname === "/DMzinev/kazanlak-365/releases/download/v2.0.0-beta.1/SHA256SUMS.txt") {
       res.writeHead(200, { "Content-Type": "text/plain" });
       res.end(shaBody);
       return;
     }
-    if (u.pathname === "/files/latest.json") {
+    if (u.pathname === "/files/latest.json" ||
+        u.pathname === "/DMzinev/kazanlak-365/releases/download/v2.0.0-beta.1/latest.json") {
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(latestJsonBody);
       return;
@@ -154,6 +165,7 @@ function startAppServer() {
       K365_DATA_FILE: DATA_FILE,
       K365_BACKUP_DIR: BACKUP_DIR,
       K365_RELEASES_API_URL: `${MOCK_URL}/repos/DMzinev/kazanlak-365/releases/latest`,
+      K365_RELEASES_WEB_URL: MOCK_URL,
       K365_RELEASE_CACHE_TTL_MS: "1000",
     },
     stdio: ["ignore", "pipe", "pipe"],
@@ -269,14 +281,32 @@ async function run() {
     const stable = await (await fetch(`${BASE_URL}/api/releases/latest`)).json();
     assert.equal(stable.tagName, "v2.0.0");
 
-    // Scenario C: Rate limit fallback preserves stale cache cleanly without 500
+    // Scenario C: API rate-limited -> releases feed + release-download URLs (no API quota needed)
     await sleep(1100);
     mockMode = "rate_limit";
     const relC = await (await fetch(`${BASE_URL}/api/releases/latest`)).json();
     assert.equal(relC.available, true);
-    assert.equal(relC.stale, true);
+    assert.equal(relC.source, "feed");
+    assert.equal(relC.tagName, "v2.0.0-beta.1");
+    assert.equal(relC.platforms.android.primary.sha256, "c".repeat(64));
+    const feedApk = await fetch(`${BASE_URL}/download/android`, { redirect: "manual" });
+    assert.equal(feedApk.status, 302);
+    assert.equal(
+      feedApk.headers.get("location"),
+      `${MOCK_URL}/DMzinev/kazanlak-365/releases/download/v2.0.0-beta.1/Kazanlak-365_2.0.0-beta.1_android-arm64.apk`
+    );
+    const feedUpd = await fetch(`${BASE_URL}/api/releases/tauri-update/windows/x86_64/1.9.0`);
+    assert.equal(feedUpd.status, 200);
+    assert.equal((await feedUpd.json()).signature, "SIG_WIN_BETA_1");
 
-    // Scenario D: Web SPA intact + footer Download link + sw.js bypass
+    // Scenario D: API and feed both down -> stale cache preserved cleanly without 500
+    await sleep(1100);
+    mockMode = "outage";
+    const relD = await (await fetch(`${BASE_URL}/api/releases/latest`)).json();
+    assert.equal(relD.available, true);
+    assert.equal(relD.stale, true);
+
+    // Scenario E: Web SPA intact + footer Download link + sw.js bypass
     const homeHtml = await (await fetch(`${BASE_URL}/`)).text();
     assert.ok(homeHtml.includes('href="/download"'));
     assert.ok(homeHtml.includes("serverVersion"));

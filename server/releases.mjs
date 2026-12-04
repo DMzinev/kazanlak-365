@@ -1,6 +1,7 @@
 const DEFAULT_REPO = "DMzinev/kazanlak-365";
 const DEFAULT_TTL_MS = 5 * 60 * 1000;
 const NOT_FOUND_TTL_MS = 60 * 1000;
+const USER_AGENT = "kazanlak-365-render-server";
 
 function esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, (c) => ({
@@ -125,6 +126,8 @@ export function createReleaseService(opts = {}) {
     Number(opts.cacheTtlMs ?? process.env.K365_RELEASE_CACHE_TTL_MS ?? DEFAULT_TTL_MS)
   );
   const githubToken = opts.githubToken ?? process.env.GITHUB_TOKEN ?? "";
+  const webBase = String(opts.releasesWebUrl || process.env.K365_RELEASES_WEB_URL || "https://github.com").replace(/\/+$/, "");
+  let lastLogged = "";
 
   let cache = {
     fetchedAt: 0,
@@ -137,7 +140,7 @@ export function createReleaseService(opts = {}) {
   function buildHeaders(accept = "application/vnd.github+json") {
     const h = {
       Accept: accept,
-      "User-Agent": "kazanlak-365-render-server",
+      "User-Agent": USER_AGENT,
     };
     if (githubToken) h.Authorization = `Bearer ${githubToken}`;
     return h;
@@ -204,50 +207,39 @@ export function createReleaseService(opts = {}) {
         latestJsonAsset ? fetchTextSafe(latestJsonAsset.browser_download_url, buildHeaders("application/json")) : Promise.resolve(null),
       ]);
 
-      const shaMap = parseSha256Sums(sumsText);
-      let latestJson = null;
-      if (latestText) {
-        try {
-          latestJson = JSON.parse(latestText);
-        } catch {
-          latestJson = null;
-        }
-      }
-
       const tagName = String(rel.tag_name || "");
-      const version = tagName.replace(/^v/i, "") || null;
-      const platforms = classifyReleaseAssets(assets, shaMap);
-      const anyDownloadable = Boolean(
-        platforms.windows.primary ||
-          platforms.windows.msi ||
-          platforms.android.primary ||
-          platforms.macos.primary ||
-          platforms.linux.primary ||
-          platforms.linux.deb
-      );
-
-      const snapshot = {
-        available: anyDownloadable,
-        status: anyDownloadable ? "ready" : "coming_soon",
-        stale: false,
-        repo,
-        version,
-        tagName: tagName || null,
+      cache = buildState({
+        tagName,
         releaseName: String(rel.name || tagName || ""),
         releaseUrl: String(rel.html_url || `https://github.com/${repo}/releases`),
         publishedAt: rel.published_at || null,
-        platforms,
-        updaterAvailable: Boolean(latestJson && latestJson.platforms),
-      };
-      cache = { fetchedAt: Date.now(), ttlMs, snapshot, latestJson };
+        assets,
+        sumsText,
+        latestText,
+        source: "api",
+      });
       return cache;
-    } catch {
+    } catch (err) {
       clearTimeout(timer);
+      const reason = String(err?.message || err);
+      // The unauthenticated REST API is rate-limited per IP (shared on Render), so fall back
+      // to the public releases feed and release-download URLs, which are not API-limited.
+      try {
+        cache = await fetchFromReleasesFeed();
+        logOnce(`[releases] GitHub API unavailable (${reason}); serving ${cache.snapshot.tagName} from releases feed`);
+        return cache;
+      } catch (feedErr) {
+        logOnce(`[releases] GitHub API unavailable (${reason}); feed fallback failed (${feedErr?.message || feedErr})`);
+      }
+      const shortTtl = Math.min(ttlMs, NOT_FOUND_TTL_MS);
       if (cache.snapshot) {
-        return {
+        cache = {
           ...cache,
+          fetchedAt: Date.now(),
+          ttlMs: shortTtl,
           snapshot: { ...cache.snapshot, stale: true },
         };
+        return cache;
       }
       const fallback = {
         available: false,
@@ -266,9 +258,92 @@ export function createReleaseService(opts = {}) {
         },
         updaterAvailable: false,
       };
-      return { fetchedAt: Date.now(), ttlMs: Math.min(ttlMs, NOT_FOUND_TTL_MS), snapshot: fallback, latestJson: null };
+      cache = { fetchedAt: Date.now(), ttlMs: shortTtl, snapshot: fallback, latestJson: null };
+      return cache;
     }
   }
+
+  function buildState({ tagName, releaseName, releaseUrl, publishedAt, assets, sumsText, latestText, source }) {
+    const shaMap = parseSha256Sums(sumsText);
+    let latestJson = null;
+    if (latestText) {
+      try {
+        latestJson = JSON.parse(latestText);
+      } catch {
+        latestJson = null;
+      }
+    }
+    const platforms = classifyReleaseAssets(assets, shaMap);
+    const anyDownloadable = Boolean(
+      platforms.windows.primary ||
+        platforms.windows.msi ||
+        platforms.android.primary ||
+        platforms.macos.primary ||
+        platforms.linux.primary ||
+        platforms.linux.deb
+    );
+    const snapshot = {
+      available: anyDownloadable,
+      status: anyDownloadable ? "ready" : "coming_soon",
+      stale: false,
+      source,
+      repo,
+      version: tagName.replace(/^v/i, "") || null,
+      tagName: tagName || null,
+      releaseName,
+      releaseUrl,
+      publishedAt,
+      platforms,
+      updaterAvailable: Boolean(latestJson && latestJson.platforms),
+    };
+    return { fetchedAt: Date.now(), ttlMs, snapshot, latestJson };
+  }
+
+  async function fetchFromReleasesFeed() {
+    const headers = { "User-Agent": USER_AGENT };
+    const feed = await fetchTextSafe(`${webBase}/${repo}/releases.atom`, { ...headers, Accept: "application/atom+xml" });
+    if (!feed) throw new Error("releases feed unavailable");
+    const tags = [...new Set([...feed.matchAll(/\/releases\/tag\/([^"'<>\s]+)/g)].map((m) => decodeURIComponent(m[1])))];
+    // The feed also lists plain git tags. Mirror the API precedence: newest stable release with
+    // published assets, otherwise the newest prerelease that has them.
+    let prerelease = null;
+    for (const tagName of tags.slice(0, 6)) {
+      const base = `${webBase}/${repo}/releases/download/${encodeURIComponent(tagName)}`;
+      const sumsText = await fetchTextSafe(`${base}/SHA256SUMS.txt`, headers);
+      if (!sumsText) continue;
+      const found = { tagName, base, sumsText };
+      if (!tagName.includes("-")) return buildFeedState(found, headers);
+      prerelease = prerelease || found;
+    }
+    if (prerelease) return buildFeedState(prerelease, headers);
+    throw new Error("no published release with SHA256SUMS.txt in feed");
+  }
+
+  async function buildFeedState({ tagName, base, sumsText }, headers) {
+    const latestText = await fetchTextSafe(`${base}/latest.json`, headers);
+    const assets = [...parseSha256Sums(sumsText).keys()].map((name) => ({
+      name,
+      size: 0,
+      browser_download_url: `${base}/${encodeURIComponent(name)}`,
+    }));
+    return buildState({
+      tagName,
+      releaseName: `Казанлък 365 (${tagName})`,
+      releaseUrl: `${webBase}/${repo}/releases/tag/${encodeURIComponent(tagName)}`,
+      publishedAt: null,
+      assets,
+      sumsText,
+      latestText,
+      source: "feed",
+    });
+  }
+
+  function logOnce(message) {
+    if (message === lastLogged) return;
+    lastLogged = message;
+    console.warn(message);
+  }
+
 
   async function ensureCache() {
     const now = Date.now();
