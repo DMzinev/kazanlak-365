@@ -37,7 +37,8 @@ jobs:
         run: |
           bash .github/scripts/fetch-asset.sh /download/android app.apk
           signer=$("$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs app.apk \
-            | awk -F': ' '/SHA-256 digest/ {print toupper($2); exit}' | sed 's/../&:/g; s/:$//')
+            | awk -F': ' '/certificate SHA-256 digest/ {print toupper($NF); exit}' | sed 's/../&:/g; s/:$//')
+          [ -n "$signer" ] || { echo "FAIL could not read APK signer"; exit 1; }
           curl -fsS "$SITE/.well-known/assetlinks.json" | tee /tmp/al.json
           grep -q "$signer" /tmp/al.json && echo "PASS signer $signer" || { echo "FAIL signer $signer not in assetlinks"; exit 1; }
 
