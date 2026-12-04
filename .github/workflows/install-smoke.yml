@@ -111,6 +111,11 @@ jobs:
       matrix:
         os: [ubuntu-22.04, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
+    env:
+      # CI runners have no GPU; force WebKitGTK software rendering so the window draws.
+      WEBKIT_DISABLE_DMABUF_RENDERER: "1"
+      WEBKIT_DISABLE_COMPOSITING_MODE: "1"
+      LIBGL_ALWAYS_SOFTWARE: "1"
     steps:
       - uses: actions/checkout@v4
       - name: Download
@@ -122,13 +127,13 @@ jobs:
         run: |
           sudo apt-get install -yq ./app.deb
           bin=$(dpkg -L kazanlak-365 | grep '^/usr/bin/' | head -1)
-          xvfb-run -a -s "-screen 0 1280x800x24" bash -c "\"$bin\" & sleep 20; import -window root shots-deb.png; kill -0 \$! && echo PASS deb running" | tee deb.log
+          xvfb-run -a -s "-screen 0 1280x800x24" bash -c "\"$bin\" & sleep 20; import -window root shots-deb.png; echo \"deb screenshot variance: \$(convert shots-deb.png -format '%[fx:standard_deviation]' info:)\"; kill -0 \$! && echo PASS deb running" | tee deb.log
           grep -q "PASS deb running" deb.log
           sudo apt-get remove -yq kazanlak-365 && ! test -e "$bin" && echo "PASS deb removed"
       - name: AppImage launch
         run: |
           chmod +x app.AppImage
-          xvfb-run -a -s "-screen 0 1280x800x24" bash -c "APPIMAGE_EXTRACT_AND_RUN=1 ./app.AppImage & sleep 25; import -window root shots-appimage.png; kill -0 \$! && echo PASS appimage running" | tee ai.log
+          xvfb-run -a -s "-screen 0 1280x800x24" bash -c "APPIMAGE_EXTRACT_AND_RUN=1 ./app.AppImage & sleep 25; import -window root shots-appimage.png; echo \"appimage screenshot variance: \$(convert shots-appimage.png -format '%[fx:standard_deviation]' info:)\"; kill -0 \$! && echo PASS appimage running" | tee ai.log
           grep -q "PASS appimage running" ai.log
       - uses: actions/upload-artifact@v4
         if: always()
