@@ -6,6 +6,7 @@ place=kazanlak-thracian-tomb
 mkdir -p shots
 fail=0
 check() { if eval "$2"; then echo "PASS $1"; else echo "FAIL $1"; fail=1; fi; }
+on_screen() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml | grep -q "$1"; }
 
 adb install -r app.apk
 check "apk installed" "adb shell pm list packages | grep -q $pkg"
@@ -20,6 +21,8 @@ adb shell am start -W -a android.intent.action.VIEW -d "kazanlak365://places/$pl
 check "custom scheme link opens app" "grep -q 'Status: ok' /tmp/deeplink.txt"
 sleep 8
 adb exec-out screencap -p > shots/2-custom-scheme.png
+check "custom scheme link shows the place page" "on_screen 'Казанлъшка тракийска гробница'"
+adb shell input keyevent KEYCODE_BACK; sleep 3
 
 adb shell pm verify-app-links --re-verify $pkg
 verified=0
@@ -34,6 +37,7 @@ adb shell am start -W -a android.intent.action.VIEW -d "https://kazanlak-365.onr
 sleep 8
 check "https link handled by app" "adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | grep -q $pkg"
 adb exec-out screencap -p > shots/3-app-link.png
+check "https link shows the place page" "on_screen 'Казанлъшка тракийска гробница'"
 
 check "still running after links" "adb shell pidof $pkg >/dev/null"
 adb logcat -d > shots/logcat.txt

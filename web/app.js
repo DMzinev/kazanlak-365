@@ -3070,8 +3070,22 @@ if (!window.K365Bridge.isNative() && "serviceWorker" in navigator) {
   });
 }
 
+// Links that open the installed app: QR check-ins, plus shared place, map, routes and passport pages.
+function parseAppLink(raw) {
+  const checkIn = parseScannedQr(raw);
+  if (checkIn) return checkIn;
+  try {
+    const origin = window.K365Bridge.getPublicWebOrigin();
+    const u = new URL(String(raw || "").trim().replace(/^kazanlak365:\/\//i, origin + "/"));
+    if (u.origin !== origin && u.origin !== location.origin) return null;
+    const p = normPath(u.pathname);
+    if (/^\/places\/[\w-]+$/.test(p) || ["/", "/map", "/routes", "/passport"].includes(p)) return p;
+  } catch {}
+  return null;
+}
+
 window.handleNativeDeepLink = (rawUrl) => {
-  const target = parseScannedQr(rawUrl);
+  const target = parseAppLink(rawUrl);
   if (target) navigate(target);
 };
 
