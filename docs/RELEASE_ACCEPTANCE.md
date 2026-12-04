@@ -27,12 +27,14 @@ published or the server code changes.
 | Windows `.exe` | Silent install, launch (alive 20 s), clean uninstall | Job step green |
 | Windows `.msi` | Per-machine install, launch, uninstall | Job step green |
 | macOS `.dmg` | Mount, copy to Applications, launch (alive 20 s) | Job step green |
-| Linux `.deb` | Install on Ubuntu 22.04 and 24.04, launch, remove | Job step green |
-| Linux `.AppImage` | Launch on Ubuntu 22.04 and 24.04 | Job step green |
-| Android `.apk` | Install on Android 14 emulator, launch, `kazanlak365://` link, verified https App Link, no crash | `.github/scripts/android-smoke.sh` exits 0 |
+| Linux `.deb` | Install on Ubuntu 22.04 and 24.04, launch with a full-size app window, remove | `PASS deb window shown` |
+| Linux `.AppImage` | Launch on Ubuntu 22.04 and 24.04 with a full-size app window | `PASS appimage window shown` |
+| Android `.apk` | Install on Android 14 emulator, launch, `kazanlak365://` place link opens the place page (warm start), verified https App Link opens the same page from a cold start, no app crash | `.github/scripts/android-smoke.sh` exits 0 |
 
 Every installer is downloaded through the public `/download/...` links, the same way
 a visitor gets it. Screenshots are uploaded as workflow artifacts.
+
+Last full run: v2.0.1, run 47371506903 - all 7 jobs green.
 
 ## 2. Live site gates
 
@@ -63,4 +65,6 @@ These need real hardware (GPS, camera) and cannot be automated for free.
   a SmartScreen or Gatekeeper prompt. The download page explains the one-time step.
 - A silent MSI install without admin rights fails with exit code 1603. This is expected.
   Interactive installs show the normal admin prompt.
+- After a shared link opens the app, Android BACK returns to the app that sent the link.
+  This is normal Android behaviour.
 - iOS uses the Safari web app (`/download/ios`). There is no native iOS build.
