@@ -79,6 +79,8 @@ header {
 }
 .nav-btn:hover { background: var(--bg-muted); }
 .nav-btn.active { background: var(--rose); color: var(--bg-surface); }
+.nav-dl { text-decoration: none; display: inline-flex; align-items: center; gap: 5px; box-shadow: inset 0 0 0 1.5px var(--rose); color: var(--rose); }
+.nav-dl:hover { background: var(--rose); color: var(--bg-surface); }
 .lang-box {
   display: inline-flex; border: 1px solid var(--border);
   background: var(--bg-surface); border-radius: 999px; padding: 2px;
@@ -376,7 +378,9 @@ footer {
     -webkit-overflow-scrolling: touch; scrollbar-width: none; padding-bottom: 2px;
   }
   .nav-links::-webkit-scrollbar { display: none; }
-  .nav-btn { white-space: nowrap; flex-shrink: 0; padding: 8px 12px; font-size: 13px; }
+  .nav-links { gap: 2px; }
+  .nav-btn { white-space: nowrap; flex-shrink: 0; padding: 8px 10px; font-size: 13px; }
+  .nav-dl { margin-left: auto; }
   .hero { padding: 20px; gap: 16px; }
   .route-explorer-card { padding: 14px; margin-top: 12px; }
   .routes-top-bar h1 { font-size: 24px !important; }
@@ -452,4 +456,9 @@ footer {
 }
 @media (max-width: 640px) {
   .conn-banner { padding: 0 14px; }
+}
+@media (max-width: 380px) {
+  .nav-btn { padding: 8px 7px; }
+  .nav-dl { padding: 8px 11px; }
+  .nav-dl-label { display: none; }
 }

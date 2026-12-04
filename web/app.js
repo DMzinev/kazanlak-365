@@ -6,7 +6,7 @@ const TEXT = {
     region: "Община Казанлък",
     title: "Казанлък 365",
     subtitle: "Забележителности, сезонни събития, 2 туристически маршрута и дигитален паспорт с QR печати.",
-    nav: { discover: "Открий", map: "Карта", routes: "Маршрути", passport: "Паспорт", admin: "Админ" },
+    nav: { discover: "Открий", map: "Карта", routes: "Маршрути", passport: "Паспорт", admin: "Админ", download: "Изтегли" },
     ctaMap: "Разгледай картата", ctaPassport: "Моят паспорт", collected: "Събрани печати",
     all: "Всички", landmark: "Забележителности", event: "Събития", producer: "Партньори и производители",
     seasons: { all: "Всички сезони", spring: "Пролет", summer: "Лято", autumn: "Есен", winter: "Зима", year_round: "Целогодишно" },
@@ -219,7 +219,7 @@ const TEXT = {
     region: "Kazanlak Municipality",
     title: "Kazanlak 365",
     subtitle: "Landmarks, seasonal events, 2 curated routes, and a collectible QR digital passport.",
-    nav: { discover: "Discover", map: "Map", routes: "Routes", passport: "Passport", admin: "Admin" },
+    nav: { discover: "Discover", map: "Map", routes: "Routes", passport: "Passport", admin: "Admin", download: "Download" },
     ctaMap: "Explore Map", ctaPassport: "My Passport", collected: "Stamps collected",
     all: "All", landmark: "Landmarks", event: "Events", producer: "Producers & Partners",
     seasons: { all: "All seasons", spring: "Spring", summer: "Summer", autumn: "Autumn", winter: "Winter", year_round: "Year-round" },
@@ -647,7 +647,8 @@ function renderNav(pathname) {
   document.getElementById("nav-links").innerHTML = items.map(it => {
     const active = it.path === "/" ? pathname === "/" : pathname.startsWith(it.path);
     return `<button class="nav-btn ${active ? "active" : ""}" onclick="navigate('${it.path}')">${it.label}</button>`;
-  }).join("");
+  }).join("") + (window.K365Bridge && window.K365Bridge.isNative() ? "" :
+    `<a class="nav-btn nav-dl" id="nav-download" href="/download?lang=${state.lang}" aria-label="${t.nav.download}" title="${t.nav.download}">⬇<span class="nav-dl-label">${t.nav.download}</span></a>`);
 }
 
 function getFilteredPlaces() {

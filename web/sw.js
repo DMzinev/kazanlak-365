@@ -1,4 +1,4 @@
-const SHELL_CACHE = "k365-shell-v1";
+const SHELL_CACHE = "k365-shell-v2";
 const MEDIA_CACHE = "k365-media-v1";
 const TILE_CACHE = "k365-tiles-v1";
 const MAX_TILES = 250;
