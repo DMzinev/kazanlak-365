@@ -1,19 +1,46 @@
 (function () {
   const MAX_DIAGS = 30;
   const diags = [];
+  const memStore = new Map();
+  const STORE_KEYS = [
+    "k365_passport_token",
+    "k365_admin_token",
+    "kazanlak365_lang",
+    "kazanlak365_profile_badge",
+    "k365_cached_state_v1",
+  ];
+  let cachedPlatform = null;
+  let nativeInitialized = false;
 
   function isNative() {
     return Boolean(window.__TAURI_INTERNALS__ || window.__TAURI__);
   }
 
+  function hasTauriCore() {
+    return Boolean(window.__TAURI__ && window.__TAURI__.core && typeof window.__TAURI__.core.invoke === "function");
+  }
+
+  async function tauriInvoke(cmd, args = {}) {
+    if (!hasTauriCore()) {
+      throw new Error("Tauri core invoke unavailable");
+    }
+    return window.__TAURI__.core.invoke(cmd, args);
+  }
+
+  function normalizePlatformName(raw) {
+    const p = String(raw || "").toLowerCase();
+    if (p.includes("android")) return "android";
+    if (p.includes("iphone") || p.includes("ipad") || p.includes("ios")) return "ios";
+    if (p.includes("mac") || p.includes("darwin")) return "macos";
+    if (p.includes("linux")) return "linux";
+    if (p.includes("win")) return "windows";
+    return "web";
+  }
+
   function getPlatform() {
+    if (cachedPlatform) return cachedPlatform;
     if (isNative()) {
-      const p = String(window.__K365_CONFIG__?.platform || navigator.userAgent || "").toLowerCase();
-      if (p.includes("android")) return "android";
-      if (p.includes("iphone") || p.includes("ipad") || p.includes("ios")) return "ios";
-      if (p.includes("mac") || p.includes("darwin")) return "macos";
-      if (p.includes("linux")) return "linux";
-      return "windows";
+      return normalizePlatformName(window.__K365_CONFIG__?.platform || navigator.userAgent);
     }
     const ua = String(navigator.userAgent || "").toLowerCase();
     if (ua.includes("android")) return "android";
@@ -40,12 +67,68 @@
     return location.origin;
   }
 
+  async function initNative() {
+    if (nativeInitialized || !isNative()) return;
+    nativeInitialized = true;
+
+    try {
+      const info = await tauriInvoke("k365_get_runtime_info");
+      if (info && info.platform) {
+        cachedPlatform = normalizePlatformName(info.platform);
+      }
+    } catch (err) {
+      recordDiagnostic("initNativeRuntimeInfo", err);
+    }
+
+    // Hydrate persisted keys from native tauri-plugin-store into memory + localStorage
+    await Promise.all(
+      STORE_KEYS.map(async (key) => {
+        try {
+          const val = await tauriInvoke("k365_store_get", { key });
+          if (typeof val === "string") {
+            memStore.set(key, val);
+            try { localStorage.setItem(key, val); } catch {}
+          }
+        } catch (err) {
+          recordDiagnostic("storeHydrate:" + key, err);
+        }
+      })
+    );
+
+    // Listen for custom deep-link events (kazanlak365://...)
+    try {
+      if (window.__TAURI__?.event?.listen) {
+        await window.__TAURI__.event.listen("k365-deep-link", (ev) => {
+          const rawUrl = ev && ev.payload ? String(ev.payload) : "";
+          if (rawUrl && typeof window.handleNativeDeepLink === "function") {
+            window.handleNativeDeepLink(rawUrl);
+          }
+        });
+      }
+    } catch (err) {
+      recordDiagnostic("deepLinkListen", err);
+    }
+
+    // Intercept external links (target="_blank", tel:, mailto:, waze://) for OS handler
+    document.addEventListener("click", (ev) => {
+      const anchor = ev.target && ev.target.closest ? ev.target.closest("a[href]") : null;
+      if (!anchor) return;
+      const href = anchor.getAttribute("href") || "";
+      const isExternalScheme = /^(https?:\/\/|tel:|mailto:|waze:\/\/)/i.test(href);
+      const targetBlank = anchor.getAttribute("target") === "_blank";
+      if (isExternalScheme && (targetBlank || !href.startsWith("http"))) {
+        ev.preventDefault();
+        openExternalUrl(href);
+      }
+    });
+  }
+
   async function openExternalUrl(url) {
-    const target = String(url || "");
+    const target = String(url || "").trim();
     if (!target) return;
     try {
-      if (isNative() && window.__TAURI__?.opener?.openUrl) {
-        await window.__TAURI__.opener.openUrl(target);
+      if (isNative() && hasTauriCore()) {
+        await tauriInvoke("k365_open_external", { url: target });
         return;
       }
     } catch (err) {
@@ -146,19 +229,13 @@
   async function saveFile({ filename, content, mimeType = "application/octet-stream", dataUrl }) {
     const name = String(filename || "download.bin");
     try {
-      if (isNative() && window.__TAURI__?.dialog?.save && window.__TAURI__?.fs) {
-        const dest = await window.__TAURI__.dialog.save({ defaultPath: name });
-        if (!dest) return { saved: false, cancelled: true };
-        if (dataUrl && typeof dataUrl === "string") {
-          const base64 = dataUrl.split(",")[1] || "";
-          const bin = atob(base64);
-          const bytes = new Uint8Array(bin.length);
-          for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-          await window.__TAURI__.fs.writeFile(dest, bytes);
-        } else {
-          await window.__TAURI__.fs.writeTextFile(dest, String(content || ""));
-        }
-        return { saved: true, path: dest };
+      if (isNative() && hasTauriCore()) {
+        const res = await tauriInvoke("k365_save_file", {
+          filename: name,
+          contentText: dataUrl ? null : String(content || ""),
+          base64Data: dataUrl ? String(dataUrl) : null,
+        });
+        if (res && (res.saved || res.cancelled)) return res;
       }
     } catch (err) {
       recordDiagnostic("saveFile", err);
@@ -182,6 +259,7 @@
   }
 
   function secureGet(key) {
+    if (memStore.has(key)) return memStore.get(key);
     try {
       return localStorage.getItem(key);
     } catch {
@@ -190,14 +268,21 @@
   }
 
   function secureSet(key, value) {
+    const str = String(value);
+    memStore.set(key, str);
+    if (isNative() && hasTauriCore()) {
+      tauriInvoke("k365_store_set", { key: String(key), value: str }).catch((err) =>
+        recordDiagnostic("storeSet:" + key, err)
+      );
+    }
     try {
-      localStorage.setItem(key, String(value));
+      localStorage.setItem(key, str);
       return true;
     } catch (err) {
       if (err && err.name === "QuotaExceededError") {
         try {
           localStorage.removeItem("k365_cached_state_v1");
-          localStorage.setItem(key, String(value));
+          localStorage.setItem(key, str);
           return true;
         } catch {
           return false;
@@ -208,10 +293,28 @@
   }
 
   function secureRemove(key) {
+    memStore.delete(key);
+    if (isNative() && hasTauriCore()) {
+      tauriInvoke("k365_store_remove", { key: String(key) }).catch((err) =>
+        recordDiagnostic("storeRemove:" + key, err)
+      );
+    }
     try {
       localStorage.removeItem(key);
     } catch {
       // ignore
+    }
+  }
+
+  async function checkAppUpdate() {
+    if (!isNative() || !hasTauriCore()) {
+      return { available: false, checked: false, note: "Web mode" };
+    }
+    try {
+      return await tauriInvoke("k365_check_update");
+    } catch (err) {
+      recordDiagnostic("checkAppUpdate", err);
+      return { available: false, checked: false, note: String(err?.message || err) };
     }
   }
 
@@ -246,6 +349,7 @@
 
   window.K365Bridge = {
     isNative,
+    initNative,
     getPlatform,
     getApiBaseUrl,
     getPublicWebOrigin,
@@ -256,6 +360,7 @@
     secureGet,
     secureSet,
     secureRemove,
+    checkAppUpdate,
     hapticTick,
     recordDiagnostic,
     getDiagnostics,

@@ -20,5 +20,5 @@ No changes to the shared SPA (`web/`) or Render backend (`demo-server.mjs`, `ser
    - Already structured with isolated hooks (`isNative()`, `getPlatform()`, `getCurrentPosition()`, `openExternalUrl()`, `hapticTick()`, `saveFile()`).
    - Enable `@tauri-apps/plugin-barcode-scanner` and `@tauri-apps/plugin-geolocation` capabilities for iOS WKWebView (`tauri://localhost`, already allow-listed in [`server/cors-auth.mjs`](../server/cors-auth.mjs)).
 4. **Universal Links on Render:**
-   - Serve `/.well-known/apple-app-site-association` on `demo-server.mjs` containing your `<TEAM_ID>.bg.kazanlak365.app` entry so scanning a physical `/passport?checkin=...` QR plaque launches the iOS app directly.
+   - Serve `/.well-known/apple-app-site-association` on `demo-server.mjs` containing your `<TEAM_ID>.bg.kazanlak365.guide` entry so scanning a physical `/passport?checkin=...` QR plaque launches the iOS app directly.
 5. **Update `/download/ios`:** Point `/download/ios` to your public TestFlight or App Store URL once approved.

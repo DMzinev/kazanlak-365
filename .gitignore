@@ -12,3 +12,7 @@ kazanlak-365-demo.webm
 backups/
 dist-app/
 *.tmp
+src-tauri/target/
+src-tauri/gen/
+*.key
+*.sig

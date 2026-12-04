@@ -3062,7 +3062,17 @@ if (!window.K365Bridge.isNative() && "serviceWorker" in navigator) {
   });
 }
 
-loadState()
+window.handleNativeDeepLink = (rawUrl) => {
+  const target = parseScannedQr(rawUrl);
+  if (target) navigate(target);
+};
+
+window.K365Bridge.initNative()
+  .then(() => {
+    const savedLang = window.K365Bridge.secureGet(LANG_KEY);
+    if (savedLang === "bg" || savedLang === "en") state.lang = savedLang;
+    return loadState();
+  })
   .then(() => handleRoute())
   .catch((err) => {
     const diag = window.K365Bridge.recordDiagnostic("boot", err);
