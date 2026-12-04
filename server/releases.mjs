@@ -434,126 +434,165 @@ export function renderDownloadPageHtml({ snapshot, lang = "bg", userAgent = "", 
   const isEn = lang === "en";
   const detectedOs = detectOsFromUserAgent(userAgent, focusOs);
   const p = snapshot?.platforms || {};
-  const verLabel = snapshot?.tagName ? esc(snapshot.tagName) : (isEn ? "Preparing build" : "Подготвя се версия");
 
   const TXT = isEn
     ? {
-        docTitle: "Download App | Kazanlak 365",
-        backWeb: "← Open Web App",
-        badge: "€0 Direct Release Distribution",
-        title: "Download Kazanlak 365",
-        sub: "Install the native offline-ready app for Windows and Android (priority platforms), or macOS, Linux, and iPhone Safari PWA — preserving 100% of places, routes, and the QR Digital Passport.",
-        detectedPrefix: "Recommended for your device:",
-        pendingBanner:
-          "First public installer build is not published on GitHub Releases yet. Meanwhile, the complete Kazanlak 365 Web App works live right now at /.",
-        staleBanner: "Showing cached release info while GitHub Releases API reconnects.",
-        versionLbl: "Version:",
-        allReleases: "GitHub Releases ↗",
-        recommendedTag: "Recommended",
-        comingSoon: "Coming soon (awaiting first tag build)",
-        copySha: "Copy SHA-256",
-        copiedSha: "SHA-256 copied!",
+        docTitle: "Download the app | Kazanlak 365",
+        backWeb: "← Back to the guide",
+        badge: "Free · No account needed",
+        title: "Get Kazanlak 365 on your device",
+        sub: "Explore the sights of Kazanlak, follow the walking routes and collect stamps in your digital passport — even without an internet connection.",
+        detectedPrefix: "Your device:",
+        pendingBanner: "The app downloads will be available soon. Meanwhile, you can use the full guide in your browser.",
+        versionLbl: "Version",
+        allReleases: "All versions",
+        recommendedTag: "Recommended for you",
+        comingSoon: "Available soon",
+        stepsTitle: "How to install",
+        advanced: "For advanced users",
+        fileLbl: "File",
+        copySha: "Copy SHA-256 checksum",
+        copiedSha: "Copied",
         osNames: {
-          windows: "Windows (Desktop)",
-          android: "Android (Mobile — Priority)",
-          macos: "macOS (Apple Silicon & Intel)",
-          linux: "Linux Desktop",
-          ios: "iPhone & iPad (Safari PWA)",
+          windows: "Windows",
+          android: "Android",
+          macos: "Mac",
+          linux: "Linux",
+          ios: "iPhone & iPad",
         },
         cards: {
           windows: {
-            desc: "Fast native desktop app (~19 MB) with offline maps, precomputed routes, and native Save File dialogs for QR posters & JSON backups.",
-            primaryBtn: "⬇ Download Windows (.exe)",
-            altBtn: "MSI Installer (.msi)",
-            tipTitle: "First-launch tip (unsigned €0 build):",
-            tipText: "Windows SmartScreen may show a warning on first run — click \"More info\" → \"Run anyway\".",
+            desc: "For computers running Windows 10 or 11.",
+            primaryBtn: "Download for Windows",
+            altBtn: "Alternative installer (.msi)",
+            steps: [
+              "Open the downloaded file.",
+              "If you see “Windows protected your PC”, click “More info”, then “Run anyway”.",
+              "Follow the installer. The app opens when it is done.",
+            ],
+            note: "This message is normal for newly published apps.",
           },
           android: {
-            desc: "Direct APK install for exploring Kazanlak offline, tracking routes r1 & r2, and scanning on-site QR plaques with GPS verification.",
-            primaryBtn: "⬇ Download Android (.apk)",
-            tipTitle: "First-install tip (direct €0 APK):",
-            tipText: "Open the downloaded .apk file and tap \"Settings\" → \"Allow from this source\" to install.",
+            desc: "For Android phones and tablets (Android 7 or newer).",
+            primaryBtn: "Download for Android",
+            steps: [
+              "Open the downloaded file from your notifications or the Downloads folder.",
+              "If asked, allow your browser to install apps, then go back.",
+              "Tap “Install”, then “Open”.",
+            ],
+            note: "The app is installed directly from this website, not from Google Play.",
           },
           macos: {
-            desc: "Universal macOS bundle (.dmg) for both Apple Silicon (M1–M4) and Intel Macs with offline places, routes, and auto-updater support.",
-            primaryBtn: "⬇ Download macOS (.dmg)",
-            tipTitle: "First-launch tip (unsigned €0 build):",
-            tipText: "Drag Kazanlak 365 to Applications, then Right-click (Control-click) the app icon → \"Open\" the first time.",
+            desc: "For Mac computers with Apple or Intel processors.",
+            primaryBtn: "Download for Mac",
+            steps: [
+              "Open the downloaded file and drag Kazanlak 365 into the Applications folder.",
+              "The first time, right-click the app and choose “Open”, then confirm with “Open”.",
+              "If the Mac still blocks it, go to System Settings → Privacy & Security and click “Open Anyway”.",
+            ],
+            note: "You only need to do this once.",
           },
           linux: {
-            desc: "Portable AppImage and Debian/Ubuntu .deb package built natively via Tauri v2.",
-            primaryBtn: "⬇ Download AppImage",
-            altBtn: "Debian / Ubuntu (.deb)",
-            tipTitle: "Install tip:",
-            tipText: "For AppImage run chmod +x Kazanlak*.AppImage && ./Kazanlak*.AppImage; for .deb run sudo apt install ./Kazanlak*.deb.",
+            desc: "For Ubuntu, Debian, Fedora and most other Linux systems.",
+            primaryBtn: "Download for Linux",
+            altBtn: "Ubuntu / Debian package (.deb)",
+            steps: [
+              "Right-click the downloaded file, choose “Properties” and allow it to run as a program.",
+              "Double-click the file to start the app.",
+            ],
+            note: "On Ubuntu or Debian you can install the .deb package instead.",
           },
           ios: {
-            desc: "Zero-cost full-screen iPhone/iPad app running directly from Safari with Service Worker offline caching (no App Store account required).",
-            primaryBtn: "📱 Open Live App in Safari",
-            tipTitle: "3-step iPhone install:",
-            tipText: "1) Open kazanlak-365.onrender.com in Safari  2) Tap Share (↑)  3) Choose \"Add to Home Screen\".",
+            desc: "Add the guide to your Home Screen. It opens full screen, just like an app.",
+            primaryBtn: "Open the guide",
+            steps: [
+              "Open kazanlak-365.onrender.com in Safari.",
+              "Tap the Share button (the square with an arrow).",
+              "Choose “Add to Home Screen”, then “Add”.",
+            ],
+            note: "No App Store download is needed.",
           },
         },
-        footer: "Kazanlak 365 — Same-domain Distribution Hub on Render + GitHub Releases",
+        footer: "Kazanlak 365 — your guide to the Valley of the Roses",
       }
     : {
         docTitle: "Изтегли приложението | Казанлък 365",
-        backWeb: "← Към уеб приложението",
-        badge: "Безплатно директно разпространение (€0)",
-        title: "Изтеглете Казанлък 365",
-        sub: "Инсталирайте приложението за Windows и Android (приоритетни платформи), както и за macOS, Linux и iPhone Safari PWA — със 100% запазени обекти, маршрути и QR дигитален паспорт.",
-        detectedPrefix: "Препоръчано за вашето устройство:",
-        pendingBanner:
-          "Първата инсталационна версия все още се подготвя в GitHub Releases. Междувременно пълното уеб приложение работи на живо тук на /.",
-        staleBanner: "Показана е кеширана информация за версията.",
-        versionLbl: "Версия:",
-        allReleases: "GitHub Releases ↗",
-        recommendedTag: "Препоръчано",
-        comingSoon: "Очаквайте скоро (след първия tag билд)",
-        copySha: "Копирай SHA-256",
-        copiedSha: "SHA-256 е копиран!",
+        backWeb: "← Обратно към пътеводителя",
+        badge: "Безплатно · Без регистрация",
+        title: "Казанлък 365 на вашето устройство",
+        sub: "Разгледайте забележителностите на Казанлък, следвайте пешеходните маршрути и събирайте печати в дигиталния си паспорт — дори без интернет.",
+        detectedPrefix: "Вашето устройство:",
+        pendingBanner: "Приложението скоро ще бъде достъпно за изтегляне. Дотогава можете да използвате пълния пътеводител в браузъра.",
+        versionLbl: "Версия",
+        allReleases: "Всички версии",
+        recommendedTag: "Препоръчано за вас",
+        comingSoon: "Очаквайте скоро",
+        stepsTitle: "Как да инсталирате",
+        advanced: "За напреднали",
+        fileLbl: "Файл",
+        copySha: "Копирай контролна сума SHA-256",
+        copiedSha: "Копирано",
         osNames: {
-          windows: "Windows (Настолно приложение)",
-          android: "Android (Мобилно приложение — приоритет)",
-          macos: "macOS (Apple Silicon и Intel)",
-          linux: "Linux настолна версия",
-          ios: "iPhone и iPad (Safari PWA)",
+          windows: "Windows",
+          android: "Android",
+          macos: "Mac",
+          linux: "Linux",
+          ios: "iPhone и iPad",
         },
         cards: {
           windows: {
-            desc: "Бързо настолно приложение (~19 MB) с офлайн карти, маршрути и нативен диалог за запазване на QR табели и JSON бекъпи.",
-            primaryBtn: "⬇ Изтегли за Windows (.exe)",
-            altBtn: "MSI инсталатор (.msi)",
-            tipTitle: "При първо стартиране (без платен сертификат):",
-            tipText: "Windows SmartScreen може да покаже предупреждение — натиснете „More info“ / „Повече информация“ → „Run anyway“ / „Изпълни въпреки това“.",
+            desc: "За компютри с Windows 10 или 11.",
+            primaryBtn: "Изтегли за Windows",
+            altBtn: "Алтернативен инсталатор (.msi)",
+            steps: [
+              "Отворете изтегления файл.",
+              "Ако видите „Windows защити вашия компютър“, натиснете „Повече информация“, след това „Изпълни въпреки това“.",
+              "Следвайте инсталатора. Приложението ще се отвори накрая.",
+            ],
+            note: "Това съобщение е нормално за нови приложения.",
           },
           android: {
-            desc: "Директен .apk файл за офлайн разглеждане в Долината на розите, навигация по маршрути 1 и 2 и QR + GPS верификация.",
-            primaryBtn: "⬇ Изтегли за Android (.apk)",
-            tipTitle: "При първа инсталация (директен APK):",
-            tipText: "Отворете изтегления .apk файл и изберете „Настройки“ → „Разреши от този източник“.",
+            desc: "За телефони и таблети с Android 7 или по-нов.",
+            primaryBtn: "Изтегли за Android",
+            steps: [
+              "Отворете изтегления файл от известията или от папка „Изтегляния“.",
+              "Ако бъдете попитани, разрешете на браузъра да инсталира приложения и се върнете назад.",
+              "Натиснете „Инсталиране“, след това „Отваряне“.",
+            ],
+            note: "Приложението се инсталира директно от този сайт, а не от Google Play.",
           },
           macos: {
-            desc: "Универсален macOS пакет (.dmg) за Apple Silicon (M1–M4) и Intel с пълна офлайн поддръжка и автоматични обновления.",
-            primaryBtn: "⬇ Изтегли за macOS (.dmg)",
-            tipTitle: "При първо отваряне (без Apple Developer профил):",
-            tipText: "Плъзнете Казанлък 365 в Applications, след което натиснете десен клик (Control-click) върху иконата → „Open“ / „Отвори“.",
+            desc: "За компютри Mac с процесор на Apple или Intel.",
+            primaryBtn: "Изтегли за Mac",
+            steps: [
+              "Отворете изтегления файл и плъзнете Казанлък 365 в папка „Applications“.",
+              "Първия път натиснете с десен бутон върху приложението, изберете „Open“ и потвърдете с „Open“.",
+              "Ако Mac все още го блокира, отворете System Settings → Privacy & Security и натиснете „Open Anyway“.",
+            ],
+            note: "Това е нужно само веднъж.",
           },
           linux: {
-            desc: "Преносим AppImage и пакет .deb за Debian/Ubuntu, компилирани нативно с Tauri v2.",
-            primaryBtn: "⬇ Изтегли AppImage",
-            altBtn: "Debian / Ubuntu (.deb)",
-            tipTitle: "Инструкция за стартиране:",
-            tipText: "За AppImage: chmod +x Kazanlak*.AppImage && ./Kazanlak*.AppImage; за .deb: sudo apt install ./Kazanlak*.deb.",
+            desc: "За Ubuntu, Debian, Fedora и повечето Linux системи.",
+            primaryBtn: "Изтегли за Linux",
+            altBtn: "Пакет за Ubuntu / Debian (.deb)",
+            steps: [
+              "Натиснете с десен бутон върху изтегления файл, изберете „Свойства“ и разрешете изпълнението му като програма.",
+              "Щракнете два пъти върху файла, за да стартирате приложението.",
+            ],
+            note: "На Ubuntu или Debian можете да инсталирате пакета .deb.",
           },
           ios: {
-            desc: "Безплатно приложение на цял екран за iPhone/iPad директно през Safari с офлайн кеширане (без нужда от App Store).",
-            primaryBtn: "📱 Отвори живото приложение в Safari",
-            tipTitle: "Инсталация в 3 стъпки на iPhone:",
-            tipText: "1) Отворете kazanlak-365.onrender.com в Safari  2) Натиснете бутона Сподели (↑)  3) Изберете „Начален екран“ (Add to Home Screen).",
+            desc: "Добавете пътеводителя на началния екран. Отваря се на цял екран, точно като приложение.",
+            primaryBtn: "Отвори пътеводителя",
+            steps: [
+              "Отворете kazanlak-365.onrender.com в Safari.",
+              "Натиснете бутона „Споделяне“ (квадратчето със стрелка).",
+              "Изберете „Добавяне към началния екран“, след това „Добави“.",
+            ],
+            note: "Не е нужно изтегляне от App Store.",
           },
         },
-        footer: "Казанлък 365 — Портал за изтегляне на същия домейн (Render + GitHub Releases)",
+        footer: "Казанлък 365 — вашият пътеводител в Долината на розите",
       };
 
   const priorityOrder = ["windows", "android", "macos", "linux", "ios"];
@@ -597,29 +636,35 @@ export function renderDownloadPageHtml({ snapshot, lang = "bg", userAgent = "", 
       primaryReady = true;
     }
 
-    const metaBits = [];
-    if (primaryAsset && primaryAsset.sizeMb > 0) metaBits.push(`${primaryAsset.sizeMb} MB`);
-    if (primaryAsset && primaryAsset.name) metaBits.push(primaryAsset.name);
-    const sha = primaryAsset?.sha256 || altAsset?.sha256 || "";
+    const size = primaryAsset && primaryAsset.sizeMb > 0 ? ` · ${primaryAsset.sizeMb} MB` : "";
+    const sha = primaryAsset?.sha256 || "";
+    const hasAdvanced = Boolean(primaryAsset?.name || (altHref && altReady));
 
     return `
       <article class="dl-card ${isRec ? "dl-card-rec" : ""}" id="card-${osKey}">
         <div class="dl-card-top">
-          <h2 style="font-size:20px;">${esc(title)}</h2>
+          <h2>${esc(title)}</h2>
           ${isRec ? `<span class="pill pill-rose">${esc(TXT.recommendedTag)}</span>` : ""}
         </div>
-        <p style="font-size:13.5px;color:var(--ink-muted);margin:0;">${esc(c.desc)}</p>
-        ${metaBits.length ? `<div class="dl-meta">${esc(metaBits.join(" • "))}</div>` : (!primaryReady ? `<div class="dl-meta">${esc(TXT.comingSoon)}</div>` : "")}
+        <p class="dl-desc">${esc(c.desc)}</p>
         <div class="dl-actions">
           ${primaryReady
-            ? `<a class="btn ${isRec ? "btn-primary" : "btn-royal"}" href="${esc(primaryHref)}">${esc(c.primaryBtn)}</a>`
-            : `<button class="btn btn-secondary" type="button" disabled style="opacity:0.65;cursor:not-allowed;">${esc(c.primaryBtn)}</button>`}
-          ${altHref && altReady ? `<a class="btn btn-secondary" href="${esc(altHref)}">${esc(c.altBtn)}</a>` : ""}
-          ${sha ? `<button class="chip" type="button" onclick="copySha('${esc(sha)}', this)">${esc(TXT.copySha)}</button>` : ""}
+            ? `<a class="btn btn-lg ${isRec ? "btn-primary" : "btn-royal"}" href="${esc(primaryHref)}">${esc(c.primaryBtn)}${esc(size)}</a>`
+            : `<button class="btn btn-lg btn-secondary" type="button" disabled>${esc(TXT.comingSoon)}</button>`}
         </div>
         <div class="dl-tip">
-          <strong>${esc(c.tipTitle)}</strong> ${esc(c.tipText)}
+          <strong>${esc(TXT.stepsTitle)}</strong>
+          <ol>${c.steps.map((s) => `<li>${esc(s)}</li>`).join("")}</ol>
+          <span>${esc(c.note)}</span>
         </div>
+        ${hasAdvanced ? `<details class="dl-adv">
+          <summary>${esc(TXT.advanced)}</summary>
+          ${primaryAsset?.name ? `<div class="dl-meta">${esc(TXT.fileLbl)}: ${esc(primaryAsset.name)}</div>` : ""}
+          <div class="dl-actions">
+            ${altHref && altReady ? `<a class="chip" href="${esc(altHref)}">${esc(c.altBtn)}</a>` : ""}
+            ${sha ? `<button class="chip" type="button" data-sha="${esc(sha)}" onclick="copySha(this)">${esc(TXT.copySha)}</button>` : ""}
+          </div>
+        </details>` : ""}
       </article>
     `;
   }
@@ -709,14 +754,24 @@ export function renderDownloadPageHtml({ snapshot, lang = "bg", userAgent = "", 
       box-shadow: 0 2px 10px rgba(35,31,29,0.04);
     }
     .dl-card-rec { border: 2px solid var(--rose); box-shadow: 0 8px 24px rgba(179,27,44,0.1); }
-    .dl-card-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
-    .dl-meta { font-size: 12px; font-weight: 600; color: var(--ink-muted); font-family: monospace; word-break: break-all; }
+    .dl-card-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+    .dl-card-top h2 { font-size: 21px; }
+    .dl-desc { font-size: 14px; color: var(--ink-muted); margin: 0; }
+    .btn-lg { padding: 12px 22px; font-size: 15px; width: 100%; }
+    .btn[disabled] { opacity: 0.65; cursor: not-allowed; }
+    .dl-meta { font-size: 12px; color: var(--ink-muted); font-family: ui-monospace, monospace; word-break: break-all; }
     .dl-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
     .dl-tip {
-      margin-top: auto; padding: 10px 12px; border-radius: 10px;
+      padding: 12px 14px; border-radius: 10px;
       background: var(--bg-limestone); border: 1px solid var(--border);
-      font-size: 12.5px; color: var(--ink-muted);
+      font-size: 13.5px; color: var(--ink-muted);
     }
+    .dl-tip strong { color: var(--ink); }
+    .dl-tip ol { margin: 6px 0 8px; padding-left: 20px; color: var(--ink); }
+    .dl-tip li { margin: 3px 0; }
+    .dl-adv { margin-top: auto; font-size: 13px; color: var(--ink-muted); }
+    .dl-adv summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+    .dl-adv[open] { display: flex; flex-direction: column; gap: 8px; }
     footer {
       border-top: 1px solid var(--border); background: var(--bg-muted);
       padding: 20px 0; font-size: 13px; color: var(--ink-muted);
@@ -748,18 +803,14 @@ export function renderDownloadPageHtml({ snapshot, lang = "bg", userAgent = "", 
     <section class="hero">
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
         <span class="pill pill-rose">${esc(TXT.badge)}</span>
-        <span class="pill pill-pine">${esc(TXT.versionLbl)} ${verLabel}</span>
+        ${snapshot?.tagName ? `<span class="pill pill-pine">${esc(TXT.versionLbl)} ${esc(snapshot.tagName.replace(/^v/, ""))}</span>` : ""}
         <span class="pill pill-gold">${esc(TXT.detectedPrefix)} ${esc(TXT.osNames[detectedOs])}</span>
       </div>
       <h1 style="font-size:32px;">${esc(TXT.title)}</h1>
       <p style="margin:0;color:var(--ink-muted);font-size:15px;max-width:78ch;">${esc(TXT.sub)}</p>
-      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
-        <a class="btn btn-secondary" href="${esc(snapshot?.releaseUrl || `https://github.com/${DEFAULT_REPO}/releases`)}" target="_blank" rel="noopener">${esc(TXT.allReleases)}</a>
-      </div>
     </section>
 
     ${!snapshot?.available || pending ? `<div class="notice">${esc(TXT.pendingBanner)} <a href="/" style="text-decoration:underline;margin-left:6px;">${esc(TXT.backWeb)}</a></div>` : ""}
-    ${snapshot?.stale ? `<div class="notice">${esc(TXT.staleBanner)}</div>` : ""}
 
     <section class="dl-grid">
       ${ordered.map(renderCard).join("")}
@@ -769,20 +820,22 @@ export function renderDownloadPageHtml({ snapshot, lang = "bg", userAgent = "", 
   <footer>
     <div class="container" style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;">
       <span>${esc(TXT.footer)}</span>
-      <a href="/" style="font-weight:600;color:var(--rose);">${esc(TXT.backWeb)}</a>
+      <span style="display:flex;gap:16px;">
+        <a href="https://github.com/${DEFAULT_REPO}/releases" target="_blank" rel="noopener">${esc(TXT.allReleases)}</a>
+        <a href="/" style="font-weight:600;color:var(--rose);">${esc(TXT.backWeb)}</a>
+      </span>
     </div>
   </footer>
 
   <script>
-    function copySha(hash, btn) {
+    function copySha(btn) {
+      var hash = btn.getAttribute("data-sha");
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(hash).catch(function(){});
       }
-      if (btn) {
-        var orig = btn.textContent;
-        btn.textContent = ${JSON.stringify(TXT.copiedSha)};
-        setTimeout(function() { btn.textContent = orig; }, 1800);
-      }
+      var orig = btn.textContent;
+      btn.textContent = ${JSON.stringify(TXT.copiedSha)};
+      setTimeout(function() { btn.textContent = orig; }, 1800);
     }
   </script>
 </body>

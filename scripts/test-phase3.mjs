@@ -258,7 +258,8 @@ async function run() {
     }
 
     const dlHtmlB = await (await fetch(`${BASE_URL}/download?lang=en`, { headers: { "User-Agent": "Android 14" } })).text();
-    assert.ok(dlHtmlB.includes("Android (Mobile — Priority)"));
+    assert.ok(dlHtmlB.includes("Download for Android · "));
+    assert.ok(!/€0|PWA|Tauri|unsigned/.test(dlHtmlB), "download page must stay free of technical jargon");
     assert.ok(dlHtmlB.includes("c".repeat(64)));
 
     // Tauri updater checks
