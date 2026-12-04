@@ -35,6 +35,11 @@ const SESSION_SECRET = process.env.ADMIN_SESSION_SECRET || "demo-session-secret"
 const STAMP_SECRET = process.env.STAMP_HMAC_SECRET || "dev-stamp-secret-change-in-render";
 const ADMIN_EMAIL = (process.env.ADMIN_EMAIL || "admin@kazanlak365.bg").toLowerCase();
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "Kazanlak365!";
+const ANDROID_PACKAGE = "bg.kazanlak365.guide";
+// SHA-256 of the persistent APK signing certificate; override (comma-separated) if the keystore is rotated.
+const ANDROID_CERT_SHA256 = (process.env.ANDROID_CERT_SHA256 ||
+  "3B:DC:1F:01:E9:7B:97:79:4E:25:ED:B4:7D:07:F0:4C:84:AE:24:A6:D4:A0:D1:4E:F1:F5:20:EF:80:E1:4E:0D")
+  .split(",").map((s) => s.trim().toUpperCase()).filter(Boolean);
 
 const auth = createAuthHelpers({ sessionSecret: SESSION_SECRET, stampSecret: STAMP_SECRET });
 const releaseService = createReleaseService();
@@ -933,6 +938,21 @@ const server = http.createServer(async (req, res) => {
 
     if (pathname.startsWith("/api/")) {
       return sendJson(req, res, 404, { error: "Not found" });
+    }
+
+    if (pathname === "/.well-known/assetlinks.json" && (req.method === "GET" || req.method === "HEAD")) {
+      const links = [{
+        relation: ["delegate_permission/common.handle_all_urls"],
+        target: { namespace: "android_app", package_name: ANDROID_PACKAGE, sha256_cert_fingerprints: ANDROID_CERT_SHA256 },
+      }];
+      res.writeHead(200, {
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": "public, max-age=3600",
+        ...SECURITY_HEADERS,
+        "Access-Control-Allow-Origin": "*",
+      });
+      res.end(req.method === "HEAD" ? undefined : JSON.stringify(links));
+      return;
     }
 
     if (

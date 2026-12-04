@@ -206,6 +206,13 @@ async function run() {
     const iosHtml = await iosPage.text();
     assert.ok(iosHtml.includes("Safari"));
 
+    const assetLinks = await fetch(`${BASE_URL}/.well-known/assetlinks.json`);
+    assert.equal(assetLinks.status, 200);
+    assert.match(assetLinks.headers.get("content-type"), /application\/json/);
+    const [assetLink] = await assetLinks.json();
+    assert.equal(assetLink.target.package_name, "bg.kazanlak365.guide");
+    assert.match(assetLink.target.sha256_cert_fingerprints[0], /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/);
+
     const updNone = await fetch(`${BASE_URL}/api/releases/tauri-update/windows/x86_64/2.0.0`);
     assert.equal(updNone.status, 204);
 

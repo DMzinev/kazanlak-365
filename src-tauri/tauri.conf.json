@@ -61,6 +61,12 @@
         {
           "scheme": ["kazanlak365"],
           "appLink": false
+        },
+        {
+          "scheme": ["https"],
+          "host": "kazanlak-365.onrender.com",
+          "pathPrefix": ["/places/", "/passport"],
+          "appLink": true
         }
       ],
       "desktop": {

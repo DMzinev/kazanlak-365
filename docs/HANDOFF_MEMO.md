@@ -12,7 +12,8 @@ This document captures the complete architecture, current phase status, local bu
 - **Tauri Bundle Identifier:** `bg.kazanlak365.guide` (safe across Windows, macOS, Linux, and Android).
 - **No Native iOS (`.ipa`):** Intentionally skipped to maintain the €0 budget. iPhone/iPad users install the full-screen Safari PWA via `/download/ios`. See [IOS_NATIVE_ENABLEMENT.md](./IOS_NATIVE_ENABLEMENT.md) if native iOS is ever desired later.
 - Android GPS and QR scanning use the WebView Geolocation and camera APIs, with Android runtime permissions declared by the release workflow; no additional npm plugins are required. The `kazanlak365://` scheme is registered for mobile, and the bridge retrieves the launch URL after registering its event listener.
-- Verified HTTPS App Links are deferred: `.well-known/assetlinks.json` needs the APK signing certificate fingerprint, and the fallback release workflow creates a different self-signed keystore on each run. Configure a persistent free Android keystore before publishing the association file.
+- **Verified HTTPS App Links:** `https://kazanlak-365.onrender.com/places/…` and `/passport…` open the Android app (`appLink: true`). `demo-server.mjs` serves `/.well-known/assetlinks.json` for package `bg.kazanlak365.guide` with the persistent signing certificate's SHA-256 (`3B:DC:1F:…:4E:0D`). Set the Render env `ANDROID_CERT_SHA256` (comma-separated) only if the keystore is ever rotated.
+- **Signing material (outside Git, in `C:\Users\dimmiz\.tauri\`):** `kazanlak365.key` (updater), `kazanlak365-android.p12` (PKCS12, alias `kazanlak365`), and `kazanlak365-android.password.txt`. Back these up privately. Losing the Android keystore means users must uninstall to upgrade, and App Links break. All five Actions secrets (`TAURI_SIGNING_PRIVATE_KEY`, `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEY_ALIAS`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_PASSWORD`) are configured on `DMzinev/kazanlak-365`.
 
 ---
 
@@ -23,7 +24,7 @@ This document captures the complete architecture, current phase status, local bu
 | **Phase 1** | Shared SPA (`web/`), vendored `leaflet@1.9.4`, precomputed OSRM offline routes, CORS + Bearer/`X-K365-Passport` dual auth, hardened JSON store (`schema_version: 1`, atomic writes, 10 rotating backups, Admin export/restore), Service Worker | **Complete & Live on Render** |
 | **Phase 2** | Tauri v2 Desktop (`src-tauri/`), `bg.kazanlak365.guide`, Ed25519 updater keypair, `native-bridge.js` wiring, local Windows `.exe` (18.44 MiB) & `.msi` (20.33 MiB) verified | **Complete & Pushed** |
 | **Phase 3** | Render `/download` hub + `/download/:os` redirects + `/api/releases/*` (`server/releases.mjs`), footer Download App link, `.github/workflows/release-apps.yml` (Windows, **Android APK**, macOS Universal `.dmg`, Linux `.AppImage`/`.deb`, `SHA256SUMS.txt`, `latest.json`), tests | **Complete & Live on Render** |
-| **Phase 4** | Android WebView GPS/QR permission wiring + `kazanlak365://` launch and warm-start deep links; physical-device testing and verified HTTPS App Links remain | **In Progress** |
+| **Phase 4** | Android WebView GPS/QR permission wiring, `kazanlak365://` cold/warm deep links, persistent signing keystore, verified HTTPS App Links (`assetlinks.json`); physical-device check remains | **Ready for device test** |
 | **Phase 5** | In-app desktop update prompt + `k365_install_update` (download, verify signature, install, relaunch). Verified locally end-to-end (`2.0.0-beta.1` NSIS → `2.0.0` via a signed mock feed). Remaining: CI beta + final `v2.0.0` tags | **Ready to tag** |
 
 ---
