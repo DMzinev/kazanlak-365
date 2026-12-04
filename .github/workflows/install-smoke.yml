@@ -122,12 +122,12 @@ jobs:
         run: |
           bash .github/scripts/fetch-asset.sh "/download/linux?format=deb" app.deb
           bash .github/scripts/fetch-asset.sh /download/linux app.AppImage
-          sudo apt-get update -q && sudo apt-get install -yq xvfb imagemagick
+          sudo apt-get update -q && sudo apt-get install -yq xvfb imagemagick x11-utils
       - name: .deb install, launch, remove
         run: |
           sudo apt-get install -yq ./app.deb
           bin=$(dpkg -L kazanlak-365 | grep '^/usr/bin/' | head -1)
-          xvfb-run -a -s "-screen 0 1280x800x24" bash -c "\"$bin\" & sleep 20; import -window root shots-deb.png; echo \"deb screenshot variance: \$(convert shots-deb.png -format '%[fx:standard_deviation]' info:)\"; kill -0 \$! && echo PASS deb running" | tee deb.log
+          xvfb-run -a -s "-screen 0 1280x800x24" bash -c "\"$bin\" & sleep 20; xwininfo -root -tree | grep -iE 'kazanlak|казанлък' | head -5; import -window root shots-deb.png; echo \"deb screenshot variance: \$(convert shots-deb.png -format '%[fx:standard_deviation]' info:)\"; kill -0 \$! && echo PASS deb running" | tee deb.log
           grep -q "PASS deb running" deb.log
           sudo apt-get remove -yq kazanlak-365 && ! test -e "$bin" && echo "PASS deb removed"
       - name: AppImage launch
@@ -147,7 +147,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Download APK
-        run: bash .github/scripts/fetch-asset.sh /download/android app.apk
+        run: |
+          bash .github/scripts/fetch-asset.sh /download/android app.apk
+          sudo apt-get update -q && sudo apt-get install -yq imagemagick
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
