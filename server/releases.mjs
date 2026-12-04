@@ -355,6 +355,11 @@ export function createReleaseService(opts = {}) {
         inflight = null;
       });
     }
+    // Serve a published release immediately while it refreshes in the background.
+    if (cache.snapshot?.status === "ready") {
+      inflight.catch(() => {});
+      return cache;
+    }
     return inflight;
   }
 
