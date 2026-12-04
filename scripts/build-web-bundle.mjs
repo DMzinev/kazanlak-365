@@ -3,6 +3,9 @@ import path from "node:path";
 import { INITIAL_DATA, sanitizePlace } from "../server/seed-data.mjs";
 
 const ROOT = process.cwd();
+const APP_VERSION = (() => {
+  try { return JSON.parse(fs.readFileSync(path.join(ROOT, "src-tauri", "tauri.conf.json"), "utf8")).version; } catch { return "2.0.1"; }
+})();
 const WEB_DIR = path.join(ROOT, "web");
 const PUBLIC_DIR = path.join(ROOT, "public");
 const DIST_DIR = path.join(ROOT, "dist-app");
@@ -10,7 +13,7 @@ const BOOTSTRAP_FILE = path.join(WEB_DIR, "bootstrap-state.js");
 
 function writeBootstrapState() {
   const bootstrap = {
-    serverVersion: "2.0.0",
+    serverVersion: APP_VERSION,
     places: INITIAL_DATA.places.map(sanitizePlace),
     routes: INITIAL_DATA.routes,
     adminAuthenticated: false,
