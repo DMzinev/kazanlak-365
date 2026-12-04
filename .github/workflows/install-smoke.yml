@@ -122,19 +122,19 @@ jobs:
         run: |
           bash .github/scripts/fetch-asset.sh "/download/linux?format=deb" app.deb
           bash .github/scripts/fetch-asset.sh /download/linux app.AppImage
-          sudo apt-get update -q && sudo apt-get install -yq xvfb imagemagick x11-utils
+          sudo apt-get update -q && sudo apt-get install -yq xvfb imagemagick x11-utils dbus
       - name: .deb install, launch, remove
         run: |
           sudo apt-get install -yq ./app.deb
           bin=$(dpkg -L kazanlak-365 | grep '^/usr/bin/' | head -1)
-          xvfb-run -a -s "-screen 0 1280x800x24" bash -c "\"$bin\" & sleep 20; xwininfo -root -tree | grep -v 'has no name' | head -12; import -window root shots-deb.png; echo \"deb screenshot variance: \$(convert shots-deb.png -format '%[fx:standard_deviation]' info:)\"; kill -0 \$! && echo PASS deb running" | tee deb.log
-          grep -q "PASS deb running" deb.log
+          dbus-run-session -- xvfb-run -a -s "-screen 0 1280x800x24" bash -c "\"$bin\" & sleep 20; xwininfo -root -tree | grep -E ' [0-9]{3,}x[0-9]{3,}\+' && echo PASS deb window shown; import -window root shots-deb.png; echo \"deb screenshot variance: \$(convert shots-deb.png -format '%[fx:standard_deviation]' info:)\"; kill -0 \$! && echo PASS deb running" | tee deb.log
+          grep -q "PASS deb running" deb.log && grep -q "PASS deb window shown" deb.log
           sudo apt-get remove -yq kazanlak-365 && ! test -e "$bin" && echo "PASS deb removed"
       - name: AppImage launch
         run: |
           chmod +x app.AppImage
-          xvfb-run -a -s "-screen 0 1280x800x24" bash -c "APPIMAGE_EXTRACT_AND_RUN=1 ./app.AppImage & sleep 25; import -window root shots-appimage.png; echo \"appimage screenshot variance: \$(convert shots-appimage.png -format '%[fx:standard_deviation]' info:)\"; kill -0 \$! && echo PASS appimage running" | tee ai.log
-          grep -q "PASS appimage running" ai.log
+          dbus-run-session -- xvfb-run -a -s "-screen 0 1280x800x24" bash -c "APPIMAGE_EXTRACT_AND_RUN=1 ./app.AppImage & sleep 25; xwininfo -root -tree | grep -E ' [0-9]{3,}x[0-9]{3,}\+' && echo PASS appimage window shown; import -window root shots-appimage.png; echo \"appimage screenshot variance: \$(convert shots-appimage.png -format '%[fx:standard_deviation]' info:)\"; kill -0 \$! && echo PASS appimage running" | tee ai.log
+          grep -q "PASS appimage running" ai.log && grep -q "PASS appimage window shown" ai.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
