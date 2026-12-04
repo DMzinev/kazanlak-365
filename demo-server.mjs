@@ -334,7 +334,7 @@ const server = http.createServer(async (req, res) => {
       const payload = {
         ok: true,
         mode: "standalone-demo",
-        serverVersion: "2.0.0-phase3",
+        serverVersion: "2.0.0",
         region: "Kazanlak Municipality",
         counts: {
           landmarks: store.places.filter((p) => p.kind === "landmark").length,
@@ -360,7 +360,7 @@ const server = http.createServer(async (req, res) => {
       const dl = store.settings?.demoLocation || {};
       const passport = auth.parsePassportCookie(req);
       return sendJson(req, res, 200, {
-        serverVersion: "2.0.0-phase3",
+        serverVersion: "2.0.0",
         places: store.places.map(sanitizePlace),
         routes: store.routes,
         adminAuthenticated: Boolean(auth.parseSession(req)),
@@ -999,7 +999,7 @@ const server = http.createServer(async (req, res) => {
 
     const dl = store.settings?.demoLocation || {};
     const initialState = {
-      serverVersion: "2.0.0-phase3",
+      serverVersion: "2.0.0",
       places: store.places.map(sanitizePlace),
       routes: store.routes,
       adminAuthenticated: Boolean(auth.parseSession(req)),

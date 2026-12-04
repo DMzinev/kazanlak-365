@@ -10,7 +10,7 @@ const BOOTSTRAP_FILE = path.join(WEB_DIR, "bootstrap-state.js");
 
 function writeBootstrapState() {
   const bootstrap = {
-    serverVersion: "2.0.0-phase1",
+    serverVersion: "2.0.0",
     places: INITIAL_DATA.places.map(sanitizePlace),
     routes: INITIAL_DATA.routes,
     adminAuthenticated: false,
