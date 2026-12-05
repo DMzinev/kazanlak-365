@@ -25,7 +25,8 @@ jobs:
         run: node scripts/verify-release.mjs
       - name: Updater endpoint offers the latest version
         run: |
-          latest=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          latest=$(curl -fsS "$SITE/api/releases/latest" | node -p "JSON.parse(require('fs').readFileSync(0, 'utf8')).version || ''")
+          [ -n "$latest" ] || { echo "FAIL release endpoint returned no version"; exit 1; }
           for t in windows/x86_64 darwin/aarch64 linux/x86_64; do
             code=$(curl -s -o /tmp/u.json -w '%{http_code}' "$SITE/api/releases/tauri-update/$t/0.0.1")
             [ "$code" = 200 ] && grep -q "\"version\":\"$latest\"" /tmp/u.json || { echo "FAIL $t: $code $(cat /tmp/u.json)"; exit 1; }
