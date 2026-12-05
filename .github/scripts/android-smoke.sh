@@ -20,8 +20,8 @@ sleep 25
 check "app running after launch" "adb shell pidof $pkg >/dev/null"
 adb exec-out screencap -p > shots/1-launch.png
 
-# Exercise a real tap: deep links alone do not prove that inline navigation works.
-adb shell input tap 100 75
+# Exercise the large Map call-to-action: deep links alone do not prove that inline navigation works.
+adb shell input tap 115 345
 sleep 5
 adb exec-out screencap -p > shots/1-map-tap.png
 check "tapping Map changes the screen" "differs shots/1-launch.png shots/1-map-tap.png"
@@ -50,11 +50,21 @@ check "https App Link verified (assetlinks.json)" "[ $verified = 1 ]"
 adb shell am start -W -a android.intent.action.VIEW -d "https://kazanlak-365.onrender.com/places/$place" | tee /tmp/applink.txt
 check "https link handled by app" "grep -q 'Activity: $pkg' /tmp/applink.txt"
 # Cold start: poll until the place page has rendered.
-for _ in $(seq 1 10); do
-  sleep 3
-  adb exec-out screencap -p > shots/3-app-link.png
-  same shots/2-custom-scheme.png shots/3-app-link.png && break
-done
+wait_for_app_link_page() {
+  for _ in $(seq 1 10); do
+    sleep 3
+    adb exec-out screencap -p > shots/3-app-link.png
+    same shots/2-custom-scheme.png shots/3-app-link.png && return 0
+  done
+  return 1
+}
+if ! wait_for_app_link_page \
+  && ! adb shell pidof "$pkg" >/dev/null \
+  && adb logcat -d | grep -qE "Killing [0-9]+:$pkg.*depends on provider com\\.google\\.android\\.gms/\\.fonts\\.provider\\.FontsProvider"; then
+  echo "Android killed the app with its FontsProvider; retrying the cold App Link once"
+  adb shell am start -W -a android.intent.action.VIEW -d "https://kazanlak-365.onrender.com/places/$place" | tee /tmp/applink-retry.txt
+  wait_for_app_link_page || true
+fi
 check "https link (cold start) shows the same place page" "same shots/2-custom-scheme.png shots/3-app-link.png"
 
 check "still running after links" "adb shell pidof $pkg >/dev/null"
