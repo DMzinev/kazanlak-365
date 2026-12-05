@@ -14,21 +14,45 @@ same() { awk -v d="$(rmse "$1" "$2")" 'BEGIN { exit !(d < 0.03) }'; }
 adb install -r app.apk
 check "apk installed" "adb shell pm list packages | grep -q $pkg"
 
-adb logcat -c
-adb shell monkey -p $pkg -c android.intent.category.LAUNCHER 1 >/dev/null
-sleep 25
-check "app running after launch" "adb shell pidof $pkg >/dev/null"
-adb exec-out screencap -p > shots/1-launch.png
+app_foreground() {
+  adb shell pidof "$pkg" >/dev/null &&
+    adb shell dumpsys window | grep -q "mCurrentFocus.*$pkg"
+}
+fonts_provider_killed_app() {
+  ! adb shell pidof "$pkg" >/dev/null &&
+    adb logcat -d | grep -qE "Killing [0-9]+:$pkg.*depends on provider com\\.google\\.android\\.gms/\\.fonts\\.provider\\.FontsProvider"
+}
+navigation_check() {
+  adb shell monkey -p "$pkg" -c android.intent.category.LAUNCHER 1 >/dev/null
+  sleep 25
+  app_foreground || return 1
+  adb exec-out screencap -p > shots/1-launch.png
+  adb shell input tap 115 345
+  sleep 5
+  adb exec-out screencap -p > shots/1-map-tap.png
+  app_foreground && differs shots/1-launch.png shots/1-map-tap.png || return 1
+  adb shell input tap 45 75
+  sleep 5
+  adb exec-out screencap -p > shots/1-return-home.png
+  app_foreground && same shots/1-launch.png shots/1-return-home.png
+}
 
-# Exercise a real tap: deep links alone do not prove that inline navigation works.
-adb shell input tap 100 75
-sleep 5
-adb exec-out screencap -p > shots/1-map-tap.png
-check "tapping Map changes the screen" "differs shots/1-launch.png shots/1-map-tap.png"
-adb shell input tap 45 75
-sleep 5
-adb exec-out screencap -p > shots/1-return-home.png
-check "tapping Discover returns home" "same shots/1-launch.png shots/1-return-home.png"
+adb logcat -c
+if ! navigation_check; then
+  if fonts_provider_killed_app; then
+    echo "Android killed the app with its FontsProvider; retrying navigation once"
+    adb logcat -d > shots/navigation-retry-logcat.txt
+    adb logcat -c
+    check "tapping Map and Discover navigates" "navigation_check"
+  else
+    check "tapping Map and Discover navigates" "false"
+  fi
+else
+  echo "PASS tapping Map and Discover navigates"
+fi
+
+adb logcat -d > shots/navigation-logcat.txt
+adb logcat -c
 
 adb shell am start -W -a android.intent.action.VIEW -d "kazanlak365://places/$place" $pkg | tee /tmp/deeplink.txt
 check "custom scheme link opens app" "grep -q 'Status: ok' /tmp/deeplink.txt"
@@ -50,11 +74,20 @@ check "https App Link verified (assetlinks.json)" "[ $verified = 1 ]"
 adb shell am start -W -a android.intent.action.VIEW -d "https://kazanlak-365.onrender.com/places/$place" | tee /tmp/applink.txt
 check "https link handled by app" "grep -q 'Activity: $pkg' /tmp/applink.txt"
 # Cold start: poll until the place page has rendered.
-for _ in $(seq 1 10); do
-  sleep 3
-  adb exec-out screencap -p > shots/3-app-link.png
-  same shots/2-custom-scheme.png shots/3-app-link.png && break
-done
+wait_for_app_link_page() {
+  for _ in $(seq 1 10); do
+    sleep 3
+    adb exec-out screencap -p > shots/3-app-link.png
+    same shots/2-custom-scheme.png shots/3-app-link.png && return 0
+  done
+  return 1
+}
+if ! wait_for_app_link_page \
+  && fonts_provider_killed_app; then
+  echo "Android killed the app with its FontsProvider; retrying the cold App Link once"
+  adb shell am start -W -a android.intent.action.VIEW -d "https://kazanlak-365.onrender.com/places/$place" | tee /tmp/applink-retry.txt
+  wait_for_app_link_page || true
+fi
 check "https link (cold start) shows the same place page" "same shots/2-custom-scheme.png shots/3-app-link.png"
 
 check "still running after links" "adb shell pidof $pkg >/dev/null"
