@@ -78,17 +78,25 @@ wait_for_app_link_page() {
   for _ in $(seq 1 10); do
     sleep 3
     adb exec-out screencap -p > shots/3-app-link.png
-    same shots/2-custom-scheme.png shots/3-app-link.png && return 0
+    if same shots/2-custom-scheme.png shots/3-app-link.png && app_foreground; then
+      sleep 3
+      app_foreground && return 0
+    fi
+    adb shell pidof "$pkg" >/dev/null || return 1
   done
   return 1
 }
-if ! wait_for_app_link_page \
-  && fonts_provider_killed_app; then
+if wait_for_app_link_page; then
+  echo "PASS https link (cold start) stays on the place page"
+elif fonts_provider_killed_app; then
   echo "Android killed the app with its FontsProvider; retrying the cold App Link once"
+  adb logcat -d > shots/applink-retry-logcat.txt
+  adb logcat -c
   adb shell am start -W -a android.intent.action.VIEW -d "https://kazanlak-365.onrender.com/places/$place" | tee /tmp/applink-retry.txt
-  wait_for_app_link_page || true
+  check "https link (cold start) stays on the place page" "wait_for_app_link_page"
+else
+  check "https link (cold start) stays on the place page" "false"
 fi
-check "https link (cold start) shows the same place page" "same shots/2-custom-scheme.png shots/3-app-link.png"
 
 check "still running after links" "adb shell pidof $pkg >/dev/null"
 adb logcat -d > shots/logcat.txt
